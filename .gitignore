@@ -1,0 +1,7 @@
+node_modules/
+frontend/.next/
+frontend/out/
+frontend/.shots/
+.jury/
+.DS_Store
+*.log

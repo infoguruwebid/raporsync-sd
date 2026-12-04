@@ -1,0 +1,46 @@
+:root {
+  /* Editorial Akademik Modern Palette (Anti-AI) */
+  --c-bg: #F8F7F4;
+  --c-surface: #FFFFFF;
+  --c-surface-muted: #F1EFEA;
+  --c-fg: #111613;
+  --c-muted: #4C5750;
+  --c-line: rgba(17, 22, 19, 0.13);
+  --c-line-strong: rgba(17, 22, 19, 0.28);
+  --c-accent: #14532D;
+  --c-accent-soft: rgba(20, 83, 45, 0.08);
+  --c-warn: #B45309;
+  --c-warn-soft: rgba(180, 83, 9, 0.1);
+  --c-danger: #991B1B;
+  --c-curtain: #111613;
+
+  /* Type families */
+  --f-display: var(--font-display), system-ui, sans-serif;
+  --f-body: var(--font-display), system-ui, sans-serif;
+  --f-mono: var(--font-mono), ui-monospace, monospace;
+
+  /* Fluid type scale */
+  --t-mega: clamp(2.6rem, 1.1rem + 5.8vw, 6.2rem);
+  --t-xl: clamp(1.9rem, 1.2rem + 2.6vw, 3.4rem);
+  --t-l: clamp(1.35rem, 1.05rem + 1.1vw, 2rem);
+  --t-m: clamp(1.05rem, 0.96rem + 0.4vw, 1.25rem);
+  --t-body: clamp(0.94rem, 0.9rem + 0.18vw, 1rem);
+  --t-s: 0.84rem;
+  --t-xs: 0.75rem;
+
+  /* Space */
+  --u: clamp(0.45rem, 0.35rem + 0.4vw, 0.85rem);
+  --gutter: clamp(1rem, 0.65rem + 1.6vw, 2.5rem);
+  --cols: 12;
+
+  /* Shape */
+  --radius: 4px;
+
+  /* Layers */
+  --z-gl: 0;
+  --z-content: 1;
+  --z-header: 50;
+  --z-cursor: 80;
+  --z-curtain: 90;
+  --z-loader: 100;
+}
