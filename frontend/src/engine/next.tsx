@@ -3,6 +3,15 @@ import { useEffect, useRef } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { boot, cleanup, enter, leave, onPage, type PageFn } from './index';
 
+const basePath = (process.env.NEXT_PUBLIC_BASE_PATH || '').replace(/\/$/, '');
+
+function stripBasePath(pathname: string): string {
+  if (!basePath) return pathname;
+  if (pathname === basePath) return '/';
+  if (pathname.startsWith(`${basePath}/`)) return pathname.slice(basePath.length) || '/';
+  return pathname;
+}
+
 export function Engine({ setup }: { setup?: () => void }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -22,7 +31,7 @@ export function Engine({ setup }: { setup?: () => void }) {
       e.preventDefault();
       if (mode.current !== 'idle') return;
       mode.current = 'push';
-      const href = url.pathname + url.search + url.hash;
+      const href = stripBasePath(url.pathname) + url.search + url.hash;
       router.prefetch(href);
       await leave();
       cleanup();
