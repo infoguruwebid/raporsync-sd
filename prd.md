@@ -190,3 +190,4 @@ Login menggunakan **Pemilihan Jabatan/Kelas + PIN Khusus** (6 digit/karakter, da
 ### Log Pembaruan Resmi
 - `[v1.0.0]` Implementasi awal selesai: backend GAS (`gas/setup.gs`, `gas/code.gs`), frontend Next.js static export (`frontend/`), GitHub Actions deploy workflow (`.github/workflows/deploy.yml`), serta dokumen `DESIGN.md` & `README.md`.
 - `[v1.0.1]` Perbaikan routing `basePath` pada adapter transisi `frontend/src/engine/next.tsx` (`stripBasePath`) agar navigasi menu di sub-path GitHub Pages (`/raporsync-sd/...`) tidak menggandakan prefix rute.
+- `[v1.1.0]` Penambahan fitur **Format & Upload Nilai Masal (.xlsx/.csv)** dinamis per Kelas + Mapel + Semester pada menu Input Nilai (`InputClient.tsx`, `excel.ts`), serta **Menu Juara Kelas (`/juara/`)** yang menampilkan Ranking 1–3 dan peringkat lengkap per kelas (`code.gs` `getJuaraKelas`, `JuaraClient.tsx`, `Header.tsx`, `DashboardClient.tsx`).

@@ -100,3 +100,99 @@ export async function parseExcelFile(file: File): Promise<Record<string, unknown
   const ws = wb.Sheets[wb.SheetNames[0]];
   return XLSX.utils.sheet_to_json<Record<string, unknown>>(ws, { defval: '' });
 }
+
+/**
+ * Unduh format upload nilai masal dinamis per Kelas + Mapel + Semester.
+ * Kolom: NO | ID_SISWA | NISN | NAMA_SISWA | [KodeTP_1..] | STS | SAS
+ */
+export function downloadTemplateNilaiXlsx(params: {
+  kelas: number;
+  mapel: string;
+  mapelNama: string;
+  semester: number;
+  students: SiswaItem[];
+  tps: TPItem[];
+  harianMap: Record<string, number | string>;
+  sumatifMap: Record<string, { sts: number | string; sas: number | string }>;
+}) {
+  const { kelas, mapel, mapelNama, semester, students, tps, harianMap, sumatifMap } = params;
+  const tpHeaders = tps.map((t) => t.kodeTP);
+  const headers = ['NO', 'ID_SISWA', 'NISN', 'NAMA_SISWA', ...tpHeaders, 'STS', 'SAS'];
+  const rows: (string | number)[][] = [headers];
+
+  students.forEach((st, idx) => {
+    const tpVals = tps.map((tp) => {
+      const val = harianMap[`${st.id}|${tp.id}`];
+      return val !== undefined && val !== '' ? Number(val) : '';
+    });
+    const sum = sumatifMap[st.id];
+    const sts = sum && sum.sts !== undefined && sum.sts !== '' ? Number(sum.sts) : '';
+    const sas = sum && sum.sas !== undefined && sum.sas !== '' ? Number(sum.sas) : '';
+    rows.push([idx + 1, st.id, st.nisn || '', st.nama, ...tpVals, sts, sas]);
+  });
+
+  const ws1 = XLSX.utils.aoa_to_sheet(rows);
+  ws1['!cols'] = [
+    { wch: 5 },
+    { wch: 16 },
+    { wch: 14 },
+    { wch: 28 },
+    ...tpHeaders.map(() => ({ wch: 10 })),
+    { wch: 9 },
+    { wch: 9 },
+  ];
+
+  const ketRows: (string | number)[][] = [
+    [`KETERANGAN TUJUAN PEMBELAJARAN — ${mapelNama.toUpperCase()} (KELAS ${kelas}, SEMESTER ${semester})`],
+    ['PETUNJUK', 'Isi nilai angka 0 - 100 pada sheet "Template Input Nilai", jangan ubah kolom ID_SISWA atau nama header Kode TP.'],
+    [],
+    ['KODE_TP', 'LINGKUP_MATERI', 'DESKRIPSI_TP'],
+    ...tps.map((tp) => [tp.kodeTP, tp.lingkupMateri || '-', tp.deskripsi]),
+  ];
+  const ws2 = XLSX.utils.aoa_to_sheet(ketRows);
+  ws2['!cols'] = [{ wch: 14 }, { wch: 28 }, { wch: 70 }];
+
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws1, 'Template Input Nilai');
+  XLSX.utils.book_append_sheet(wb, ws2, 'Keterangan TP');
+  XLSX.writeFile(wb, `FORMAT_UPLOAD_NILAI_${mapel}_KLS${kelas}_SEM${semester}.xlsx`);
+}
+
+export function exportJuaraKelasXlsx(params: {
+  tahunPelajaran: string;
+  semester: number;
+  classes: Array<{
+    kelas: number;
+    ranking: Array<{
+      peringkat: number;
+      nisn: string;
+      nama: string;
+      totalNilai: number;
+      rataRata: number;
+      mapelTerisi: number;
+      totalMapel: number;
+    }>;
+  }>;
+}) {
+  const wb = XLSX.utils.book_new();
+  params.classes.forEach((cls) => {
+    const aoa: (string | number)[][] = [
+      [`REKAP JUARA & PERINGKAT KELAS ${cls.kelas} (TA ${params.tahunPelajaran} - SEMESTER ${params.semester})`],
+      [],
+      ['PERINGKAT', 'NISN', 'NAMA SISWA', 'TOTAL NILAI', 'RATA-RATA', 'KELENGKAPAN MAPEL', 'PREDIKAT'],
+      ...cls.ranking.map((r) => [
+        r.peringkat,
+        r.nisn || '-',
+        r.nama,
+        r.totalNilai,
+        r.rataRata,
+        `${r.mapelTerisi} / ${r.totalMapel}`,
+        r.peringkat <= 3 ? `Juara ${r.peringkat}` : '-',
+      ]),
+    ];
+    const ws = XLSX.utils.aoa_to_sheet(aoa);
+    ws['!cols'] = [{ wch: 11 }, { wch: 14 }, { wch: 30 }, { wch: 13 }, { wch: 12 }, { wch: 19 }, { wch: 12 }];
+    XLSX.utils.book_append_sheet(wb, ws, `Kelas ${cls.kelas}`);
+  });
+  XLSX.writeFile(wb, `REKAP_JUARA_KELAS_SEM${params.semester}.xlsx`);
+}

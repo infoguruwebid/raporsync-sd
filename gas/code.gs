@@ -99,6 +99,8 @@ function doPost(e) {
         return jsonOut_({ ok: true, data: handleSaveHasilBatch_(user, payload) });
       case 'getLegerKelas':
         return jsonOut_({ ok: true, data: handleGetLegerKelas_(user, payload) });
+      case 'getJuaraKelas':
+        return jsonOut_({ ok: true, data: handleGetJuaraKelas_(user, payload) });
       case 'listSiswa':
         return jsonOut_({ ok: true, data: handleListSiswa_(user, payload) });
       case 'saveSiswa':
@@ -855,6 +857,105 @@ function handleGetLegerKelas_(user, payload) {
     students: students.items,
     total: students.total,
     scores: scores,
+  };
+}
+
+function handleGetJuaraKelas_(user, payload) {
+  var sekolah = getSekolahObj_();
+  var semester = Number(payload.semester || sekolah.semesterAktif || 1);
+  var tahun = String(payload.tahunPelajaran || sekolah.tahunPelajaran);
+  var mapels = getMapelList_();
+  var mapelCount = mapels.length;
+  var activeMapelSet = {};
+  mapels.forEach(function (m) { activeMapelSet[m.kode] = true; });
+
+  var reqKelas = payload.kelas;
+  var targetClasses = [];
+  if (reqKelas === 'ALL' && user.kelasAkses === 'ALL') {
+    targetClasses = [1, 2, 3, 4, 5, 6];
+  } else {
+    var k = Number(reqKelas && reqKelas !== 'ALL' ? reqKelas : (user.kelasAkses !== 'ALL' ? user.kelasAkses : 2));
+    if (user.kelasAkses !== 'ALL' && Number(user.kelasAkses) !== k) {
+      throw new Error('Akses ditolak untuk melihat Juara Kelas ' + k);
+    }
+    targetClasses = [k];
+  }
+
+  var allSiswaRows = getSheetRows_(SHEET_NAMES.SISWA).rows.filter(function (r) {
+    return String(r[COL_SISWA.STATUS_AKTIF]) === 'AKTIF';
+  });
+  var sumatifRows = getSheetRows_(SHEET_NAMES.NILAI_SUMATIF).rows.filter(function (r) {
+    return String(r[COL_SUMATIF.TAHUN]) === tahun && Number(r[COL_SUMATIF.SEMESTER]) === semester;
+  });
+
+  // Index nilai raport per siswa + mapel
+  var scoreByStudent = {};
+  sumatifRows.forEach(function (r) {
+    var kode = String(r[COL_SUMATIF.KODE_MAPEL]);
+    var nr = r[COL_SUMATIF.NILAI_RAPORT];
+    if (!activeMapelSet[kode] || nr === '' || nr === null || nr === undefined || isNaN(Number(nr))) return;
+    var sid = String(r[COL_SUMATIF.ID_SISWA]);
+    if (!scoreByStudent[sid]) scoreByStudent[sid] = {};
+    scoreByStudent[sid][kode] = Number(nr);
+  });
+
+  var classesResult = targetClasses.map(function (kls) {
+    var studentsInClass = allSiswaRows.filter(function (r) {
+      return Number(r[COL_SISWA.KELAS]) === kls;
+    });
+
+    var ranked = studentsInClass.map(function (r) {
+      var sid = String(r[COL_SISWA.ID]);
+      var sMap = scoreByStudent[sid] || {};
+      var totalNilai = 0;
+      var filledCount = 0;
+      mapels.forEach(function (m) {
+        if (Object.prototype.hasOwnProperty.call(sMap, m.kode)) {
+          totalNilai += sMap[m.kode];
+          filledCount++;
+        }
+      });
+      var rataRata = filledCount > 0 ? Math.round((totalNilai / filledCount) * 100) / 100 : 0;
+      return {
+        id: sid,
+        kelas: kls,
+        nipd: String(r[COL_SISWA.NIPD] || ''),
+        nisn: String(r[COL_SISWA.NISN] || ''),
+        nama: String(r[COL_SISWA.NAMA] || ''),
+        jk: String(r[COL_SISWA.JK] || 'L'),
+        totalNilai: totalNilai,
+        rataRata: rataRata,
+        mapelTerisi: filledCount,
+        totalMapel: mapelCount,
+        isLengkap: mapelCount > 0 && filledCount >= mapelCount,
+      };
+    });
+
+    ranked.sort(function (a, b) {
+      if (b.totalNilai !== a.totalNilai) return b.totalNilai - a.totalNilai;
+      if (b.rataRata !== a.rataRata) return b.rataRata - a.rataRata;
+      if (b.mapelTerisi !== a.mapelTerisi) return b.mapelTerisi - a.mapelTerisi;
+      return a.nama.localeCompare(b.nama);
+    });
+
+    ranked.forEach(function (item, idx) {
+      item.peringkat = idx + 1;
+    });
+
+    return {
+      kelas: kls,
+      totalSiswa: ranked.length,
+      totalMapel: mapelCount,
+      top3: ranked.slice(0, 3),
+      ranking: ranked,
+    };
+  });
+
+  return {
+    sekolah: sekolah,
+    semester: semester,
+    tahunPelajaran: tahun,
+    classes: classesResult,
   };
 }
 

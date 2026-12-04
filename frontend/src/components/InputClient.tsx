@@ -7,7 +7,8 @@ import {
   saveNilaiBatch,
   type AuthSession,
 } from '@/lib/api';
-import { IconArrowRight, IconLock, IconRefresh } from './Icons';
+import { downloadTemplateNilaiXlsx, parseExcelFile } from '@/lib/excel';
+import { IconArrowRight, IconDownload, IconLock, IconRefresh, IconUpload } from './Icons';
 
 type SubTab = 'ALL' | 'HARIAN' | 'SUMATIF';
 
@@ -117,6 +118,109 @@ export function InputClient() {
     }
   };
 
+  const handleDownloadFormat = () => {
+    if (!matrix || !session) return;
+    const mapelObj = session.mapel.find((m) => m.kode === mapel);
+    downloadTemplateNilaiXlsx({
+      kelas,
+      mapel,
+      mapelNama: mapelObj?.nama || mapel,
+      semester,
+      students: matrix.students,
+      tps: matrix.tps,
+      harianMap: matrix.harianMap,
+      sumatifMap: matrix.sumatifMap,
+    });
+  };
+
+  const handleUploadNilai = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !matrix || !matrix.canEdit) return;
+    setMsg(null);
+    try {
+      const rows = await parseExcelFile(file);
+      if (!rows.length) {
+        setMsg({ type: 'warn', text: 'File Excel kosong. Pastikan mengisi pada sheet "Template Input Nilai".' });
+        return;
+      }
+
+      const nextHarian = { ...harianDraft };
+      const nextSts = { ...stsDraft };
+      const nextSas = { ...sasDraft };
+      let matched = 0;
+      const errors: string[] = [];
+
+      const validateCell = (raw: unknown, label: string, rowNum: number): string | null => {
+        if (raw === '' || raw === null || raw === undefined) return null;
+        const n = Number(raw);
+        if (isNaN(n) || n < 0 || n > 100) {
+          errors.push(`Baris ${rowNum} (${label}): "${String(raw)}" bukan angka 0–100`);
+          return null;
+        }
+        return String(Math.round(n * 100) / 100);
+      };
+
+      rows.forEach((rawRow, idx) => {
+        const normRow: Record<string, unknown> = {};
+        Object.keys(rawRow).forEach((k) => {
+          normRow[k.trim().toUpperCase()] = rawRow[k];
+        });
+
+        const idVal = String(normRow['ID_SISWA'] || '').trim();
+        const nisnVal = String(normRow['NISN'] || '').trim();
+        const namaVal = String(normRow['NAMA_SISWA'] || normRow['NAMA SISWA'] || '').trim().toUpperCase();
+
+        const student = matrix.students.find(
+          (st) =>
+            (idVal && st.id === idVal) ||
+            (nisnVal && st.nisn === nisnVal) ||
+            (namaVal && st.nama.trim().toUpperCase() === namaVal)
+        );
+        if (!student) return;
+        matched++;
+
+        const rowHarian = { ...(nextHarian[student.id] || {}) };
+        matrix.tps.forEach((tp) => {
+          const key = tp.kodeTP.trim().toUpperCase();
+          if (Object.prototype.hasOwnProperty.call(normRow, key)) {
+            const parsed = validateCell(normRow[key], tp.kodeTP, idx + 2);
+            if (parsed !== null) rowHarian[tp.id] = parsed;
+          }
+        });
+        nextHarian[student.id] = rowHarian;
+
+        if (Object.prototype.hasOwnProperty.call(normRow, 'STS')) {
+          const parsedSts = validateCell(normRow['STS'], 'STS', idx + 2);
+          if (parsedSts !== null) nextSts[student.id] = parsedSts;
+        }
+        if (Object.prototype.hasOwnProperty.call(normRow, 'SAS')) {
+          const parsedSas = validateCell(normRow['SAS'], 'SAS', idx + 2);
+          if (parsedSas !== null) nextSas[student.id] = parsedSas;
+        }
+      });
+
+      if (errors.length) {
+        setMsg({ type: 'warn', text: `Sebagian nilai dilewati karena tidak valid: ${errors.slice(0, 3).join('; ')}` });
+      } else if (matched === 0) {
+        setMsg({ type: 'warn', text: 'Tidak ada siswa yang cocok. Gunakan template Excel resmi dari tombol "Format Upload Nilai".' });
+        return;
+      } else {
+        setMsg({
+          type: 'ok',
+          text: `Berhasil memuat nilai ${matched} siswa dari file "${file.name}". Periksa sekilas lalu klik "Simpan Semua Nilai" untuk menyimpan ke Google Spreadsheet.`,
+        });
+      }
+
+      setHarianDraft(nextHarian);
+      setStsDraft(nextSts);
+      setSasDraft(nextSas);
+    } catch (err) {
+      setMsg({ type: 'warn', text: err instanceof Error ? err.message : 'Gagal membaca file upload nilai.' });
+    } finally {
+      e.target.value = '';
+    }
+  };
+
   if (!session) {
     return (
       <section className="container workspace-page">
@@ -160,6 +264,22 @@ export function InputClient() {
             <IconRefresh size={15} />
             <span>{loading ? 'Memuat...' : 'Refresh Data'}</span>
           </button>
+          <button
+            type="button"
+            className="btn-outline"
+            onClick={handleDownloadFormat}
+            disabled={!matrix || matrix.students.length === 0}
+          >
+            <IconDownload size={15} />
+            <span>Format Upload Nilai (.xlsx)</span>
+          </button>
+          {matrix?.canEdit && (
+            <label className="btn-outline" style={{ cursor: 'pointer' }}>
+              <IconUpload size={15} />
+              <span>Upload Nilai Masal</span>
+              <input type="file" accept=".xlsx,.xls,.csv" style={{ display: 'none' }} onChange={handleUploadNilai} />
+            </label>
+          )}
           <button
             type="button"
             className="btn"

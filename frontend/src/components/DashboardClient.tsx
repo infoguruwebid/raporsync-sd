@@ -19,6 +19,7 @@ import {
   IconRefresh,
   IconSettings,
   IconSync,
+  IconTrophy,
 } from './Icons';
 
 export function DashboardClient() {
@@ -296,7 +297,7 @@ export function DashboardClient() {
       </div>
 
       {/* Pintasan Aksi Utama */}
-      <div className="kpi-grid">
+      <div className="shortcut-grid">
         <Link href="/input/" className="card" style={{ display: 'grid', gap: '0.45rem' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <span className="mono-label">MENU 01</span>
@@ -315,9 +316,18 @@ export function DashboardClient() {
           <span className="text-muted">Atur ketercapaian T/R tiap TP &amp; unduh Excel format import e-Rapor</span>
         </Link>
 
-        <Link href="/setting/" className="card" style={{ display: 'grid', gap: '0.45rem' }}>
+        <Link href="/juara/" className="card" style={{ display: 'grid', gap: '0.45rem' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <span className="mono-label">MENU 03</span>
+            <IconTrophy size={18} />
+          </div>
+          <strong style={{ fontSize: 'var(--t-m)' }}>Juara Kelas (Ranking 1–3)</strong>
+          <span className="text-muted">Peringkat otomatis 1–3 per kelas dari total seluruh mapel &amp; ekspor Excel</span>
+        </Link>
+
+        <Link href="/setting/" className="card" style={{ display: 'grid', gap: '0.45rem' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span className="mono-label">MENU 04</span>
             <IconSettings size={18} />
           </div>
           <strong style={{ fontSize: 'var(--t-m)' }}>Setting TP, Biodata Siswa &amp; PIN</strong>

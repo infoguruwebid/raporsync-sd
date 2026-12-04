@@ -224,6 +224,7 @@ export async function saveNilaiBatch(payload: {
   invalidateCachePrefix('hasil:');
   invalidateCachePrefix('dashboard:');
   invalidateCachePrefix('leger:');
+  invalidateCachePrefix('juara:');
   return res;
 }
 
@@ -274,6 +275,38 @@ export function fetchLegerKelas(params: { kelas: number; semester: number; searc
     total: number;
     scores: Record<string, number | string>;
   }>('getLegerKelas', params, { useCache: true, cacheKey: `leger:${JSON.stringify(params)}`, forceRefresh });
+}
+
+export interface JuaraStudentRow {
+  id: string;
+  kelas: number;
+  nipd: string;
+  nisn: string;
+  nama: string;
+  jk: 'L' | 'P';
+  totalNilai: number;
+  rataRata: number;
+  mapelTerisi: number;
+  totalMapel: number;
+  isLengkap: boolean;
+  peringkat: number;
+}
+
+export interface JuaraKelasBlock {
+  kelas: number;
+  totalSiswa: number;
+  totalMapel: number;
+  top3: JuaraStudentRow[];
+  ranking: JuaraStudentRow[];
+}
+
+export function fetchJuaraKelas(params: { kelas: number | 'ALL'; semester: number }, forceRefresh = false) {
+  return callGas<{
+    sekolah: SekolahProfile;
+    semester: number;
+    tahunPelajaran: string;
+    classes: JuaraKelasBlock[];
+  }>('getJuaraKelas', params, { useCache: true, cacheKey: `juara:${JSON.stringify(params)}`, forceRefresh });
 }
 
 export function fetchSiswaList(params: { kelas?: number; search?: string; limit?: number; offset?: number }, forceRefresh = false) {
