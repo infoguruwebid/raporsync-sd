@@ -16,6 +16,7 @@ var SHEET_NAMES = {
   NILAI_HARIAN: 'NilaiHarianTP',
   NILAI_SUMATIF: 'NilaiSumatif',
   HASIL_TP: 'HasilRaporTP',
+  KEHADIRAN: 'DataKehadiran',
 };
 
 var SCHEMAS = [
@@ -77,6 +78,13 @@ var SCHEMAS = [
       'IdHasil', 'TahunPelajaran', 'Semester', 'Kelas', 'KodeMapel',
       'IdSiswa', 'IdTP', 'StatusKetercapaian', 'IsManualOverride',
       'UpdatedAt', 'UpdatedBy'
+    ],
+  },
+  {
+    name: SHEET_NAMES.KEHADIRAN,
+    headers: [
+      'IdKehadiran', 'TahunPelajaran', 'Semester', 'Kelas', 'IdSiswa',
+      'Sakit', 'Ijin', 'TanpaKeterangan', 'UpdatedAt', 'UpdatedBy'
     ],
   },
 ];

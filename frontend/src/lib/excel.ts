@@ -196,3 +196,34 @@ export function exportJuaraKelasXlsx(params: {
   });
   XLSX.writeFile(wb, `REKAP_JUARA_KELAS_SEM${params.semester}.xlsx`);
 }
+
+export function exportKehadiranXlsx(params: {
+  kelas: number;
+  semester: number;
+  tahunPelajaran: string;
+  students: SiswaItem[];
+  kehadiranMap: Record<string, { sakit: number; ijin: number; tanpaKeterangan: number }>;
+}) {
+  const aoa: (string | number)[][] = [
+    [`REKAP KETIDAKHADIRAN SISWA KELAS ${params.kelas} (TA ${params.tahunPelajaran} - SEMESTER ${params.semester})`],
+    [],
+    ['No', 'Nama Siswa', 'NISN', 'NIS', 'Jml Ketidakhadiran', '', ''],
+    ['', '', '', '', 'Sakit', 'Ijin', 'Tanpa Keterangan'],
+    ...params.students.map((st, idx) => {
+      const k = params.kehadiranMap[st.id] || { sakit: 0, ijin: 0, tanpaKeterangan: 0 };
+      return [idx + 1, st.nama, st.nisn || '-', st.nipd || '-', k.sakit, k.ijin, k.tanpaKeterangan];
+    }),
+  ];
+  const ws = XLSX.utils.aoa_to_sheet(aoa);
+  ws['!merges'] = [
+    { s: { r: 2, c: 0 }, e: { r: 3, c: 0 } },
+    { s: { r: 2, c: 1 }, e: { r: 3, c: 1 } },
+    { s: { r: 2, c: 2 }, e: { r: 3, c: 2 } },
+    { s: { r: 2, c: 3 }, e: { r: 3, c: 3 } },
+    { s: { r: 2, c: 4 }, e: { r: 2, c: 6 } },
+  ];
+  ws['!cols'] = [{ wch: 5 }, { wch: 30 }, { wch: 14 }, { wch: 14 }, { wch: 10 }, { wch: 10 }, { wch: 18 }];
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Kehadiran');
+  XLSX.writeFile(wb, `KEHADIRAN_KELAS_${params.kelas}_SEM${params.semester}.xlsx`);
+}

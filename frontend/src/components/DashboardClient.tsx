@@ -13,6 +13,7 @@ import {
 } from '@/lib/api';
 import {
   IconArrowRight,
+  IconCalendar,
   IconCheckSquare,
   IconEdit,
   IconLock,
@@ -325,9 +326,18 @@ export function DashboardClient() {
           <span className="text-muted">Peringkat otomatis 1–3 per kelas dari total seluruh mapel &amp; ekspor Excel</span>
         </Link>
 
-        <Link href="/setting/" className="card" style={{ display: 'grid', gap: '0.45rem' }}>
+        <Link href="/kehadiran/" className="card" style={{ display: 'grid', gap: '0.45rem' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <span className="mono-label">MENU 04</span>
+            <IconCalendar size={18} />
+          </div>
+          <strong style={{ fontSize: 'var(--t-m)' }}>Kehadiran (Sakit / Ijin / Alpha)</strong>
+          <span className="text-muted">Rekap jumlah ketidakhadiran siswa per semester &amp; ekspor Excel</span>
+        </Link>
+
+        <Link href="/setting/" className="card" style={{ display: 'grid', gap: '0.45rem' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span className="mono-label">MENU 05</span>
             <IconSettings size={18} />
           </div>
           <strong style={{ fontSize: 'var(--t-m)' }}>Setting TP, Biodata Siswa &amp; PIN</strong>

@@ -309,6 +309,38 @@ export function fetchJuaraKelas(params: { kelas: number | 'ALL'; semester: numbe
   }>('getJuaraKelas', params, { useCache: true, cacheKey: `juara:${JSON.stringify(params)}`, forceRefresh });
 }
 
+export interface KehadiranEntry {
+  sakit: number;
+  ijin: number;
+  tanpaKeterangan: number;
+}
+
+export function fetchKehadiran(
+  params: { kelas: number; semester: number; search?: string; limit?: number; offset?: number },
+  forceRefresh = false
+) {
+  return callGas<{
+    kelas: number;
+    semester: number;
+    tahunPelajaran: string;
+    canEdit: boolean;
+    lockReason: string;
+    students: SiswaItem[];
+    total: number;
+    kehadiranMap: Record<string, KehadiranEntry>;
+  }>('getKehadiran', params, { useCache: true, cacheKey: `kehadiran:${JSON.stringify(params)}`, forceRefresh });
+}
+
+export async function saveKehadiranBatch(payload: {
+  kelas: number;
+  semester: number;
+  entries: Array<{ idSiswa: string; sakit: number; ijin: number; tanpaKeterangan: number }>;
+}) {
+  const res = await callGas<{ saved: number; message: string }>('saveKehadiranBatch', payload);
+  invalidateCachePrefix('kehadiran:');
+  return res;
+}
+
 export function fetchSiswaList(params: { kelas?: number; search?: string; limit?: number; offset?: number }, forceRefresh = false) {
   return callGas<{ items: SiswaItem[]; total: number; limit: number; offset: number }>(
     'listSiswa',
@@ -323,6 +355,7 @@ export async function saveSiswa(payload: Partial<SiswaItem>) {
   invalidateCachePrefix('grade:');
   invalidateCachePrefix('hasil:');
   invalidateCachePrefix('dashboard:');
+  invalidateCachePrefix('kehadiran:');
   return res;
 }
 
@@ -332,6 +365,7 @@ export async function bulkImportSiswa(items: Array<Partial<SiswaItem>>) {
   invalidateCachePrefix('grade:');
   invalidateCachePrefix('hasil:');
   invalidateCachePrefix('dashboard:');
+  invalidateCachePrefix('kehadiran:');
   return res;
 }
 
@@ -341,6 +375,7 @@ export async function deleteSiswa(id: string) {
   invalidateCachePrefix('grade:');
   invalidateCachePrefix('hasil:');
   invalidateCachePrefix('dashboard:');
+  invalidateCachePrefix('kehadiran:');
   return res;
 }
 

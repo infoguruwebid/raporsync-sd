@@ -31,6 +31,22 @@ import { IconArrowRight, IconDownload, IconRefresh, IconTrash, IconUpload } from
 
 type TabKey = 'TP' | 'SISWA' | 'SEKOLAH';
 
+const BULAN_ID = [
+  'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+  'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember',
+];
+
+function formatTanggalIndo(val: string): string {
+  if (!val) return '';
+  const m = val.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (m) {
+    const idx = parseInt(m[2], 10) - 1;
+    const bulan = BULAN_ID[idx] || m[2];
+    return `${m[3]} ${bulan} ${m[1]}`;
+  }
+  return val;
+}
+
 const emptySiswa = (kelas: number): Partial<SiswaItem> => ({
   kelas,
   nipd: '',
@@ -572,7 +588,7 @@ export function SettingClient() {
                     <td className="tabular">{st.nisn || '-'}</td>
                     <td className="col-sticky-name">{st.nama}</td>
                     <td style={{ textAlign: 'center' }}>{st.jk}</td>
-                    <td>{st.tempatLahir}{st.tanggalLahir ? `, ${st.tanggalLahir}` : ''}</td>
+                    <td>{st.tempatLahir}{st.tanggalLahir ? `, ${formatTanggalIndo(st.tanggalLahir)}` : ''}</td>
                     <td>{st.sekolahSebelumnya || '-'}</td>
                     <td>{st.namaAyah || '-'} / {st.namaIbu || '-'}</td>
                     <td>{st.pekerjaanAyah || '-'} / {st.pekerjaanIbu || '-'}</td>

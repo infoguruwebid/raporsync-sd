@@ -181,6 +181,7 @@ Login menggunakan **Pemilihan Jabatan/Kelas + PIN Khusus** (6 digit/karakter, da
 - `NilaiHarianTP`: `IdNilaiTP[0]`, `TahunPelajaran[1]`, `Semester[2]`, `Kelas[3]`, `KodeMapel[4]`, `IdSiswa[5]`, `IdTP[6]`, `SkorHarian[7]`, `UpdatedAt[8]`, `UpdatedBy[9]`
 - `NilaiSumatif`: `IdSumatif[0]`, `TahunPelajaran[1]`, `Semester[2]`, `Kelas[3]`, `KodeMapel[4]`, `IdSiswa[5]`, `RataHarian[6]`, `NilaiSTS[7]`, `NilaiSAS[8]`, `NilaiRaport[9]`, `UpdatedAt[10]`, `UpdatedBy[11]`
 - `HasilRaporTP`: `IdHasil[0]`, `TahunPelajaran[1]`, `Semester[2]`, `Kelas[3]`, `KodeMapel[4]`, `IdSiswa[5]`, `IdTP[6]`, `StatusKetercapaian[7]`, `IsManualOverride[8]`, `UpdatedAt[9]`, `UpdatedBy[10]`
+- `DataKehadiran`: `IdKehadiran[0]`, `TahunPelajaran[1]`, `Semester[2]`, `Kelas[3]`, `IdSiswa[4]`, `Sakit[5]`, `Ijin[6]`, `TanpaKeterangan[7]`, `UpdatedAt[8]`, `UpdatedBy[9]`
 
 ### Logika Bisnis & Formula Hitung yang Berlaku Saat Ini
 - `NilaiRaport = Math.round((RataHarian + NilaiSTS + NilaiSAS) / 3)`
@@ -191,3 +192,4 @@ Login menggunakan **Pemilihan Jabatan/Kelas + PIN Khusus** (6 digit/karakter, da
 - `[v1.0.0]` Implementasi awal selesai: backend GAS (`gas/setup.gs`, `gas/code.gs`), frontend Next.js static export (`frontend/`), GitHub Actions deploy workflow (`.github/workflows/deploy.yml`), serta dokumen `DESIGN.md` & `README.md`.
 - `[v1.0.1]` Perbaikan routing `basePath` pada adapter transisi `frontend/src/engine/next.tsx` (`stripBasePath`) agar navigasi menu di sub-path GitHub Pages (`/raporsync-sd/...`) tidak menggandakan prefix rute.
 - `[v1.1.0]` Penambahan fitur **Format & Upload Nilai Masal (.xlsx/.csv)** dinamis per Kelas + Mapel + Semester pada menu Input Nilai (`InputClient.tsx`, `excel.ts`), serta **Menu Juara Kelas (`/juara/`)** yang menampilkan Ranking 1–3 dan peringkat lengkap per kelas (`code.gs` `getJuaraKelas`, `JuaraClient.tsx`, `Header.tsx`, `DashboardClient.tsx`).
+- `[v1.2.0]` Penambahan **Menu Kehadiran (`/kehadiran/`)** dengan tab database `DataKehadiran` (Safe Migration otomatis di `setup.gs` & `code.gs` `ensureReady_`), serta perbaikan parsing & tampilan tanggal lahir siswa (`formatDateStr_` di `code.gs` & `formatTanggalIndo` di `SettingClient.tsx`).

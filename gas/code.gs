@@ -52,6 +52,11 @@ var COL_HASIL = {
   UPDATED_AT: 9, UPDATED_BY: 10
 };
 
+var COL_KEHADIRAN = {
+  ID: 0, TAHUN: 1, SEMESTER: 2, KELAS: 3, ID_SISWA: 4,
+  SAKIT: 5, IJIN: 6, TANPA_KETERANGAN: 7, UPDATED_AT: 8, UPDATED_BY: 9
+};
+
 function doGet(e) {
   try {
     ensureReady_();
@@ -101,6 +106,10 @@ function doPost(e) {
         return jsonOut_({ ok: true, data: handleGetLegerKelas_(user, payload) });
       case 'getJuaraKelas':
         return jsonOut_({ ok: true, data: handleGetJuaraKelas_(user, payload) });
+      case 'getKehadiran':
+        return jsonOut_({ ok: true, data: handleGetKehadiran_(user, payload) });
+      case 'saveKehadiranBatch':
+        return jsonOut_({ ok: true, data: handleSaveKehadiranBatch_(user, payload) });
       case 'listSiswa':
         return jsonOut_({ ok: true, data: handleListSiswa_(user, payload) });
       case 'saveSiswa':
@@ -139,7 +148,7 @@ function jsonOut_(obj) {
 
 function ensureReady_() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
-  if (!ss.getSheetByName(SHEET_NAMES.SEKOLAH)) {
+  if (!ss.getSheetByName(SHEET_NAMES.SEKOLAH) || !ss.getSheetByName(SHEET_NAMES.KEHADIRAN)) {
     setupDatabase();
   }
 }
@@ -462,10 +471,26 @@ function getActiveStudentsPaged_(kelas, search, limit, offset) {
 
 function formatDateStr_(v) {
   if (!v) return '';
-  if (v instanceof Date) {
-    return Utilities.formatDate(v, 'Asia/Jakarta', 'yyyy-MM-dd');
+  if (Object.prototype.toString.call(v) === '[object Date]' || (typeof v === 'object' && typeof v.getTime === 'function')) {
+    if (!isNaN(v.getTime())) {
+      return Utilities.formatDate(new Date(v.getTime()), 'Asia/Jakarta', 'yyyy-MM-dd');
+    }
   }
-  return String(v).slice(0, 10);
+  var s = String(v).trim();
+  if (!s) return '';
+  var isoMatch = s.match(/^(\d{4}-\d{2}-\d{2})/);
+  if (isoMatch) return isoMatch[1];
+  var dmyMatch = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
+  if (dmyMatch) {
+    var dd = ('0' + dmyMatch[1]).slice(-2);
+    var mm = ('0' + dmyMatch[2]).slice(-2);
+    return dmyMatch[3] + '-' + mm + '-' + dd;
+  }
+  var parsed = new Date(s);
+  if (!isNaN(parsed.getTime())) {
+    return Utilities.formatDate(parsed, 'Asia/Jakarta', 'yyyy-MM-dd');
+  }
+  return s.slice(0, 10);
 }
 
 function getActiveTPs_(kelas, mapel, semester) {
@@ -957,6 +982,100 @@ function handleGetJuaraKelas_(user, payload) {
     tahunPelajaran: tahun,
     classes: classesResult,
   };
+}
+
+function handleGetKehadiran_(user, payload) {
+  var sekolah = getSekolahObj_();
+  var kelas = Number(payload.kelas || (user.kelasAkses !== 'ALL' ? user.kelasAkses : 2));
+  if (user.kelasAkses !== 'ALL' && Number(user.kelasAkses) !== kelas) {
+    throw new Error('Akses ditolak untuk melihat Kehadiran Kelas ' + kelas);
+  }
+  var semester = Number(payload.semester || sekolah.semesterAktif || 1);
+  var tahun = String(payload.tahunPelajaran || sekolah.tahunPelajaran);
+  var canEdit = user.roleCode === 'ADMIN' || (user.kelasAkses !== 'ALL' && Number(user.kelasAkses) === kelas);
+  var lockReason = canEdit ? '' : 'Rekap ketidakhadiran kelas diisi oleh Guru Kelas atau Admin.';
+
+  var paged = getActiveStudentsPaged_(kelas, payload.search, payload.limit || 60, payload.offset || 0);
+  var kehadiranMap = {};
+  getSheetRows_(SHEET_NAMES.KEHADIRAN).rows.forEach(function (r) {
+    if (String(r[COL_KEHADIRAN.TAHUN]) === tahun
+      && Number(r[COL_KEHADIRAN.SEMESTER]) === semester
+      && Number(r[COL_KEHADIRAN.KELAS]) === kelas) {
+      kehadiranMap[String(r[COL_KEHADIRAN.ID_SISWA])] = {
+        sakit: Number(r[COL_KEHADIRAN.SAKIT] || 0),
+        ijin: Number(r[COL_KEHADIRAN.IJIN] || 0),
+        tanpaKeterangan: Number(r[COL_KEHADIRAN.TANPA_KETERANGAN] || 0),
+      };
+    }
+  });
+
+  return {
+    kelas: kelas,
+    semester: semester,
+    tahunPelajaran: tahun,
+    canEdit: canEdit,
+    lockReason: lockReason,
+    students: paged.items,
+    total: paged.total,
+    kehadiranMap: kehadiranMap,
+  };
+}
+
+function handleSaveKehadiranBatch_(user, payload) {
+  var sekolah = getSekolahObj_();
+  var kelas = Number(payload.kelas || (user.kelasAkses !== 'ALL' ? user.kelasAkses : 2));
+  if (user.roleCode === 'GURU_PAI' || user.roleCode === 'GURU_PJOK') {
+    throw new Error('Rekap ketidakhadiran kelas hanya dapat diisi oleh Guru Kelas atau Admin.');
+  }
+  if (user.kelasAkses !== 'ALL' && Number(user.kelasAkses) !== kelas) {
+    throw new Error('Anda hanya berwenang mengisi kehadiran Kelas ' + user.kelasAkses + '.');
+  }
+  var semester = Number(payload.semester || sekolah.semesterAktif || 1);
+  var tahun = String(payload.tahunPelajaran || sekolah.tahunPelajaran);
+  var entries = payload.entries || [];
+  if (!entries.length) {
+    return { saved: 0, message: 'Tidak ada data kehadiran yang dikirim.' };
+  }
+
+  var lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    var sheet = ss.getSheetByName(SHEET_NAMES.KEHADIRAN);
+    var rows = getSheetRows_(SHEET_NAMES.KEHADIRAN).rows;
+    var rowIndex = {};
+    for (var i = 0; i < rows.length; i++) {
+      var r = rows[i];
+      if (String(r[COL_KEHADIRAN.TAHUN]) === tahun
+        && Number(r[COL_KEHADIRAN.SEMESTER]) === semester
+        && Number(r[COL_KEHADIRAN.KELAS]) === kelas) {
+        rowIndex[String(r[COL_KEHADIRAN.ID_SISWA])] = i + 2;
+      }
+    }
+
+    var nowIso = new Date().toISOString();
+    var saved = 0;
+    entries.forEach(function (entry) {
+      var sid = String(entry.idSiswa || '');
+      if (!sid) return;
+      var sakit = Math.max(0, Math.floor(Number(entry.sakit || 0) || 0));
+      var ijin = Math.max(0, Math.floor(Number(entry.ijin || 0) || 0));
+      var alpha = Math.max(0, Math.floor(Number(entry.tanpaKeterangan || 0) || 0));
+
+      if (rowIndex[sid]) {
+        sheet.getRange(rowIndex[sid], COL_KEHADIRAN.SAKIT + 1, 1, 5).setValues([[sakit, ijin, alpha, nowIso, user.id]]);
+      } else {
+        var newId = generateNextId_(sheet, COL_KEHADIRAN.ID, 'HDR');
+        sheet.appendRow([newId, tahun, semester, kelas, sid, sakit, ijin, alpha, nowIso, user.id]);
+        rowIndex[sid] = sheet.getLastRow();
+      }
+      saved++;
+    });
+
+    return { saved: saved, message: 'Data kehadiran ' + saved + ' siswa berhasil disimpan.' };
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 function handleListSiswa_(user, payload) {
