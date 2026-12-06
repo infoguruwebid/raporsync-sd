@@ -175,7 +175,7 @@ Login menggunakan **Pemilihan Jabatan/Kelas + PIN Khusus** (6 digit/karakter, da
 ### Skema Kolom Database Terkini yang Sedang Berjalan
 - `DataSekolah`: `IdProfil[0]`, `NamaSekolah[1]`, `NPSN[2]`, `NSS[3]`, `Alamat[4]`, `KodePos[5]`, `Desa[6]`, `Kecamatan[7]`, `Kabupaten[8]`, `Provinsi[9]`, `Email[10]`, `KepalaSekolah[11]`, `NIPKepsek[12]`, `TahunPelajaran[13]`, `SemesterAktif[14]`, `TempatTanggalRapor[15]`, `KKTPDefault[16]`
 - `DataPengguna`: `IdUser[0]`, `RoleCode[1]`, `NamaTampilan[2]`, `NamaGuru[3]`, `NIPGuru[4]`, `KelasAkses[5]`, `MapelAkses[6]`, `PinHash[7]`, `StatusAktif[8]`
-- `DataMapel`: `IdMapel[0]`, `KodeMapel[1]`, `NamaMapel[2]`, `Kategori[3]`, `PemilikRole[4]`, `Urutan[5]`
+- `DataMapel`: `IdMapel[0]`, `KodeMapel[1]`, `NamaMapel[2]`, `Kategori[3]`, `PemilikRole[4]`, `Urutan[5]`, `KelasBerlaku[6]`
 - `DataSiswa`: `IdSiswa[0]`, `Kelas[1]`, `NIPD[2]`, `NISN[3]`, `NamaSiswa[4]`, `JenisKelamin[5]`, `TempatLahir[6]`, `TanggalLahir[7]`, `Agama[8]`, `SekolahSebelumnya[9]`, `AlamatSiswa[10]`, `NamaAyah[11]`, `NamaIbu[12]`, `PekerjaanAyah[13]`, `PekerjaanIbu[14]`, `StatusAktif[15]`
 - `DataTP`: `IdTP[0]`, `Kelas[1]`, `KodeMapel[2]`, `Semester[3]`, `KodeTP[4]`, `LingkupMateri[5]`, `DeskripsiTP[6]`, `Urutan[7]`, `StatusAktif[8]`
 - `NilaiHarianTP`: `IdNilaiTP[0]`, `TahunPelajaran[1]`, `Semester[2]`, `Kelas[3]`, `KodeMapel[4]`, `IdSiswa[5]`, `IdTP[6]`, `SkorHarian[7]`, `UpdatedAt[8]`, `UpdatedBy[9]`
@@ -186,10 +186,12 @@ Login menggunakan **Pemilihan Jabatan/Kelas + PIN Khusus** (6 digit/karakter, da
 ### Logika Bisnis & Formula Hitung yang Berlaku Saat Ini
 - `NilaiRaport = Math.round((RataHarian + NilaiSTS + NilaiSAS) / 3)`
 - Otomatisasi status `T`/`R` menggunakan `KKTPDefault` (default `75`), selama `IsManualOverride` bernilai `FALSE`.
-- Guru Mapel `PAI` & `PJOK` menjadi pemilik penulisan nilai mapel tersebut untuk Kelas 1–6; Guru Kelas 1–6 otomatis menerima hasil sinkronisasi tersebut secara read-only pada mapel PAI & PJOK.
+- Baik **Guru Mapel PAI/PJOK** (untuk Kelas 1–6) maupun **Guru Kelas I–VI** (untuk kelasnya masing-masing) berwenang mengisi/mengedit nilai, status `T`/`R`, upload masal, dan TP mapel `PAI` & `PJOK` secara kolaboratif dua arah pada satu sumber data Spreadsheet.
+- Mapel `Koding dan Kecerdasan Artifisial (KKA)` difilter melalui kolom `DataMapel.KelasBerlaku` agar tampil khusus di Kelas 5 (beserta 9 TP Semester 1 Fase C).
 
 ### Log Pembaruan Resmi
 - `[v1.0.0]` Implementasi awal selesai: backend GAS (`gas/setup.gs`, `gas/code.gs`), frontend Next.js static export (`frontend/`), GitHub Actions deploy workflow (`.github/workflows/deploy.yml`), serta dokumen `DESIGN.md` & `README.md`.
 - `[v1.0.1]` Perbaikan routing `basePath` pada adapter transisi `frontend/src/engine/next.tsx` (`stripBasePath`) agar navigasi menu di sub-path GitHub Pages (`/raporsync-sd/...`) tidak menggandakan prefix rute.
 - `[v1.1.0]` Penambahan fitur **Format & Upload Nilai Masal (.xlsx/.csv)** dinamis per Kelas + Mapel + Semester pada menu Input Nilai (`InputClient.tsx`, `excel.ts`), serta **Menu Juara Kelas (`/juara/`)** yang menampilkan Ranking 1–3 dan peringkat lengkap per kelas (`code.gs` `getJuaraKelas`, `JuaraClient.tsx`, `Header.tsx`, `DashboardClient.tsx`).
 - `[v1.2.0]` Penambahan **Menu Kehadiran (`/kehadiran/`)** dengan tab database `DataKehadiran` (Safe Migration otomatis di `setup.gs` & `code.gs` `ensureReady_`), serta perbaikan parsing & tampilan tanggal lahir siswa (`formatDateStr_` di `code.gs` & `formatTanggalIndo` di `SettingClient.tsx`).
+- `[v1.3.0]` Penambahan Mapel **Koding dan Kecerdasan Artifisial (`KKA`)** khusus Kelas 5 beserta 9 TP Semester 1 (via kolom `KelasBerlaku` & `migrateMapelAndKKA_`), serta pembukaan izin tulis mapel `PAI` dan `PJOK` bagi akun **Guru Kelas I–VI** (`checkWritePermission_` & `filterMapelsForRoleAndClass`).

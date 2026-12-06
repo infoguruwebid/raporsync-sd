@@ -39,7 +39,7 @@ var SCHEMAS = [
   {
     name: SHEET_NAMES.MAPEL,
     headers: [
-      'IdMapel', 'KodeMapel', 'NamaMapel', 'Kategori', 'PemilikRole', 'Urutan'
+      'IdMapel', 'KodeMapel', 'NamaMapel', 'Kategori', 'PemilikRole', 'Urutan', 'KelasBerlaku'
     ],
   },
   {
@@ -125,6 +125,8 @@ function setupDatabase() {
 
     // Data awal hanya dimasukkan jika masing-masing sheet masih kosong (<= 1 baris)
     seedIfEmpty_(ss);
+    // Migrasi non-destruktif untuk tambahan Mapel KKA Kelas 5 & 9 TP (bila belum ada)
+    migrateMapelAndKKA_(ss);
 
     return {
       ok: true,
@@ -188,15 +190,16 @@ function seedIfEmpty_(ss) {
   var sMapel = ss.getSheetByName(SHEET_NAMES.MAPEL);
   if (sMapel && sMapel.getLastRow() <= 1) {
     var defaultMapel = [
-      ['MPL-202607-001', 'PAI', 'Pendidikan Agama Islam', 'WAJIB', 'GURU_PAI', 1],
-      ['MPL-202607-002', 'PPKN', 'Pendidikan Pancasila', 'WAJIB', 'GURU_KELAS', 2],
-      ['MPL-202607-003', 'BINDO', 'Bahasa Indonesia', 'WAJIB', 'GURU_KELAS', 3],
-      ['MPL-202607-004', 'MTK', 'Matematika', 'WAJIB', 'GURU_KELAS', 4],
-      ['MPL-202607-005', 'IPAS', 'IPAS', 'WAJIB', 'GURU_KELAS', 5],
-      ['MPL-202607-006', 'SRUPA', 'Seni Rupa', 'WAJIB', 'GURU_KELAS', 6],
-      ['MPL-202607-007', 'PJOK', 'Pendidikan Jasmani dan Olahraga', 'WAJIB', 'GURU_PJOK', 7],
-      ['MPL-202607-008', 'BING', 'Bahasa Inggris', 'PILIHAN', 'GURU_KELAS', 8],
-      ['MPL-202607-009', 'SUNDA', 'Bahasa Sunda', 'MULOK', 'GURU_KELAS', 9],
+      ['MPL-202607-001', 'PAI', 'Pendidikan Agama Islam', 'WAJIB', 'GURU_PAI', 1, 'ALL'],
+      ['MPL-202607-002', 'PPKN', 'Pendidikan Pancasila', 'WAJIB', 'GURU_KELAS', 2, 'ALL'],
+      ['MPL-202607-003', 'BINDO', 'Bahasa Indonesia', 'WAJIB', 'GURU_KELAS', 3, 'ALL'],
+      ['MPL-202607-004', 'MTK', 'Matematika', 'WAJIB', 'GURU_KELAS', 4, 'ALL'],
+      ['MPL-202607-005', 'IPAS', 'IPAS', 'WAJIB', 'GURU_KELAS', 5, 'ALL'],
+      ['MPL-202607-006', 'SRUPA', 'Seni Rupa', 'WAJIB', 'GURU_KELAS', 6, 'ALL'],
+      ['MPL-202607-007', 'PJOK', 'Pendidikan Jasmani dan Olahraga', 'WAJIB', 'GURU_PJOK', 7, 'ALL'],
+      ['MPL-202607-008', 'BING', 'Bahasa Inggris', 'PILIHAN', 'GURU_KELAS', 8, 'ALL'],
+      ['MPL-202607-009', 'SUNDA', 'Bahasa Sunda', 'MULOK', 'GURU_KELAS', 9, 'ALL'],
+      ['MPL-202607-010', 'KKA', 'Koding dan Kecerdasan Artifisial', 'PILIHAN', 'GURU_KELAS', 10, '5'],
     ];
     sMapel.getRange(2, 1, defaultMapel.length, defaultMapel[0].length).setValues(defaultMapel);
   }
@@ -296,5 +299,64 @@ function seedIfEmpty_(ss) {
       return ['TP-202607-' + seq, t[0], t[1], t[2], t[3], t[4], t[5], t[6], 'AKTIF'];
     });
     sTP.getRange(2, 1, tpRows.length, tpRows[0].length).setValues(tpRows);
+  }
+}
+
+function migrateMapelAndKKA_(ss) {
+  var sMapel = ss.getSheetByName(SHEET_NAMES.MAPEL);
+  if (sMapel && sMapel.getLastRow() > 1) {
+    var lastRowM = sMapel.getLastRow();
+    var mVals = sMapel.getRange(2, 1, lastRowM - 1, Math.max(7, sMapel.getLastColumn())).getValues();
+    var hasKKA = false;
+    for (var i = 0; i < mVals.length; i++) {
+      var kode = String(mVals[i][1] || '').trim().toUpperCase();
+      if (kode === 'KKA') hasKKA = true;
+      if (!mVals[i][6]) {
+        sMapel.getRange(i + 2, 7).setValue(kode === 'KKA' ? '5' : 'ALL');
+      }
+    }
+    if (!hasKKA) {
+      sMapel.appendRow(['MPL-202607-010', 'KKA', 'Koding dan Kecerdasan Artifisial', 'PILIHAN', 'GURU_KELAS', 10, '5']);
+    }
+  }
+
+  var sTP = ss.getSheetByName(SHEET_NAMES.TP);
+  if (sTP) {
+    var lastRowT = sTP.getLastRow();
+    var hasKKATp = false;
+    var maxNum = 0;
+    if (lastRowT > 1) {
+      var tVals = sTP.getRange(2, 1, lastRowT - 1, 9).getValues();
+      for (var j = 0; j < tVals.length; j++) {
+        var idStr = String(tVals[j][0] || '');
+        var parts = idStr.split('-');
+        if (parts.length === 3) {
+          var n = parseInt(parts[2], 10);
+          if (!isNaN(n) && n > maxNum) maxNum = n;
+        }
+        if (Number(tVals[j][1]) === 5 && String(tVals[j][2]).trim().toUpperCase() === 'KKA' && String(tVals[j][8]) === 'AKTIF') {
+          hasKKATp = true;
+        }
+      }
+    }
+    if (!hasKKATp) {
+      var kkaTPs = [
+        [5, 'KKA', 1, 'TP.5101', 'Berpikir Komputasional', 'Memahami masalah sederhana sehari-hari dan memecahkannya secara sistematis.', 1],
+        [5, 'KKA', 1, 'TP.5102', 'Algoritma Dasar', 'Menyusun urutan instruksi logis, algoritma harian, dan representasi simbol.', 2],
+        [5, 'KKA', 1, 'TP.5103', 'Eksperimen & Debugging', 'Melakukan eksperimen dan debugging (memperbaiki kesalahan) pada instruksi atau alur langkah sederhana.', 3],
+        [5, 'KKA', 1, 'TP.5104', 'Koding Visual Blok', 'Mengenal lingkungan koding visual berbasis blok (seperti Scratch atau ScratchJr).', 4],
+        [5, 'KKA', 1, 'TP.5105', 'Proyek Koding Interaktif', 'Membuat perintah logis, animasi, atau proyek interaktif sederhana.', 5],
+        [5, 'KKA', 1, 'TP.5106', 'Sistem Komputer & Digital', 'Memahami dasar sistem komputer, perangkat digital, dan manfaat serta risiko teknologi.', 6],
+        [5, 'KKA', 1, 'TP.5107', 'Keamanan & Literasi Digital', 'Menerapkan penggunaan gawai yang aman, menjaga privasi maya, dan mewaspadai hoaks atau disinformasi.', 7],
+        [5, 'KKA', 1, 'TP.5108', 'Pengenalan Kecerdasan Artifisial', 'Memahami perbedaan dasar antara koding/perangkat biasa dan AI melalui contoh sehari-hari.', 8],
+        [5, 'KKA', 1, 'TP.5109', 'Etika & Pemanfaatan AI', 'Mengenal peran data serta manfaat dan tantangan penggunaan AI secara bijak.', 9],
+      ];
+      var ym = Utilities.formatDate(new Date(), 'Asia/Jakarta', 'yyyyMM');
+      var rowsToAdd = kkaTPs.map(function (t, idx) {
+        var seq = ('000' + (maxNum + idx + 1)).slice(-3);
+        return ['TP-' + ym + '-' + seq, t[0], t[1], t[2], t[3], t[4], t[5], t[6], 'AKTIF'];
+      });
+      sTP.getRange(lastRowT + 1, 1, rowsToAdd.length, 9).setValues(rowsToAdd);
+    }
   }
 }

@@ -18,13 +18,13 @@ export interface RoleOption {
 }
 
 export const ROLE_OPTIONS: RoleOption[] = [
-  { roleCode: 'GURU_KLS_1', namaTampilan: 'Guru Kelas I', badge: 'KLS 1', kelasLabel: 'Kelas 1', scopeDesc: 'Semua mapel Kelas 1 (PAI & PJOK otomatis sinkron)' },
-  { roleCode: 'GURU_KLS_2', namaTampilan: 'Guru Kelas II', badge: 'KLS 2', kelasLabel: 'Kelas 2', scopeDesc: 'Semua mapel Kelas 2 (PAI & PJOK otomatis sinkron)' },
-  { roleCode: 'GURU_KLS_3', namaTampilan: 'Guru Kelas III', badge: 'KLS 3', kelasLabel: 'Kelas 3', scopeDesc: 'Semua mapel Kelas 3 (PAI & PJOK otomatis sinkron)' },
-  { roleCode: 'GURU_KLS_4', namaTampilan: 'Guru Kelas IV', badge: 'KLS 4', kelasLabel: 'Kelas 4', scopeDesc: 'Semua mapel Kelas 4 (PAI & PJOK otomatis sinkron)' },
-  { roleCode: 'GURU_KLS_5', namaTampilan: 'Guru Kelas V', badge: 'KLS 5', kelasLabel: 'Kelas 5', scopeDesc: 'Semua mapel Kelas 5 (PAI & PJOK otomatis sinkron)' },
-  { roleCode: 'GURU_KLS_6', namaTampilan: 'Guru Kelas VI', badge: 'KLS 6', kelasLabel: 'Kelas 6', scopeDesc: 'Semua mapel Kelas 6 (PAI & PJOK otomatis sinkron)' },
-  { roleCode: 'GURU_PAI', namaTampilan: 'Guru Mapel PAI', badge: 'PAI', kelasLabel: 'Kelas 1–6', scopeDesc: 'Input PAI Kelas I–VI, otomatis masuk ke kelas' },
-  { roleCode: 'GURU_PJOK', namaTampilan: 'Guru Mapel PJOK', badge: 'PJOK', kelasLabel: 'Kelas 1–6', scopeDesc: 'Input PJOK Kelas I–VI, otomatis masuk ke kelas' },
+  { roleCode: 'GURU_KLS_1', namaTampilan: 'Guru Kelas I', badge: 'KLS 1', kelasLabel: 'Kelas 1', scopeDesc: 'Semua mapel Kelas 1 (termasuk PAI & PJOK)' },
+  { roleCode: 'GURU_KLS_2', namaTampilan: 'Guru Kelas II', badge: 'KLS 2', kelasLabel: 'Kelas 2', scopeDesc: 'Semua mapel Kelas 2 (termasuk PAI & PJOK)' },
+  { roleCode: 'GURU_KLS_3', namaTampilan: 'Guru Kelas III', badge: 'KLS 3', kelasLabel: 'Kelas 3', scopeDesc: 'Semua mapel Kelas 3 (termasuk PAI & PJOK)' },
+  { roleCode: 'GURU_KLS_4', namaTampilan: 'Guru Kelas IV', badge: 'KLS 4', kelasLabel: 'Kelas 4', scopeDesc: 'Semua mapel Kelas 4 (termasuk PAI & PJOK)' },
+  { roleCode: 'GURU_KLS_5', namaTampilan: 'Guru Kelas V', badge: 'KLS 5', kelasLabel: 'Kelas 5', scopeDesc: 'Semua mapel Kelas 5 (+ Koding & AI, PAI, PJOK)' },
+  { roleCode: 'GURU_KLS_6', namaTampilan: 'Guru Kelas VI', badge: 'KLS 6', kelasLabel: 'Kelas 6', scopeDesc: 'Semua mapel Kelas 6 (termasuk PAI & PJOK)' },
+  { roleCode: 'GURU_PAI', namaTampilan: 'Guru Mapel PAI', badge: 'PAI', kelasLabel: 'Kelas 1–6', scopeDesc: 'Input PAI Kelas I–VI, tersinkron dengan kelas' },
+  { roleCode: 'GURU_PJOK', namaTampilan: 'Guru Mapel PJOK', badge: 'PJOK', kelasLabel: 'Kelas 1–6', scopeDesc: 'Input PJOK Kelas I–VI, tersinkron dengan kelas' },
   { roleCode: 'ADMIN', namaTampilan: 'Admin / Operator', badge: 'ADMIN', kelasLabel: 'Semua Kelas', scopeDesc: 'Profil sekolah, KKTP, mapel, dan PIN semua guru' },
 ];

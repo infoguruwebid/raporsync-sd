@@ -3,6 +3,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   fetchGradeMatrix,
+  filterMapelsForRoleAndClass,
   getStoredSession,
   saveNilaiBatch,
   type AuthSession,
@@ -221,6 +222,17 @@ export function InputClient() {
     }
   };
 
+  const availableMapels = useMemo(
+    () => (session ? filterMapelsForRoleAndClass(session.mapel, session.user.roleCode, kelas) : []),
+    [session, kelas]
+  );
+
+  useEffect(() => {
+    if (availableMapels.length && !availableMapels.some((m) => m.kode === mapel)) {
+      setMapel(availableMapels[0].kode);
+    }
+  }, [availableMapels, mapel]);
+
   if (!session) {
     return (
       <section className="container workspace-page">
@@ -241,12 +253,6 @@ export function InputClient() {
       </section>
     );
   }
-
-  const availableMapels = session.mapel.filter((m) => {
-    if (session.user.roleCode === 'GURU_PAI') return m.kode === 'PAI';
-    if (session.user.roleCode === 'GURU_PJOK') return m.kode === 'PJOK';
-    return true;
-  });
 
   return (
     <section className="container workspace-page">

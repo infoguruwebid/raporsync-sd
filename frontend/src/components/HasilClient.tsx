@@ -1,9 +1,10 @@
 'use client';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   fetchHasilMatrix,
   fetchLegerKelas,
+  filterMapelsForRoleAndClass,
   getStoredSession,
   saveHasilBatch,
   type AuthSession,
@@ -134,6 +135,17 @@ export function HasilClient() {
     });
   };
 
+  const availableMapels = useMemo(
+    () => (session ? filterMapelsForRoleAndClass(session.mapel, session.user.roleCode, kelas) : []),
+    [session, kelas]
+  );
+
+  useEffect(() => {
+    if (availableMapels.length && !availableMapels.some((m) => m.kode === mapel)) {
+      setMapel(availableMapels[0].kode);
+    }
+  }, [availableMapels, mapel]);
+
   if (!session) {
     return (
       <section className="container workspace-page">
@@ -154,12 +166,6 @@ export function HasilClient() {
       </section>
     );
   }
-
-  const availableMapels = session.mapel.filter((m) => {
-    if (session.user.roleCode === 'GURU_PAI') return m.kode === 'PAI';
-    if (session.user.roleCode === 'GURU_PJOK') return m.kode === 'PJOK';
-    return true;
-  });
 
   const canSeeLeger = session.user.roleCode !== 'GURU_PAI' && session.user.roleCode !== 'GURU_PJOK';
 

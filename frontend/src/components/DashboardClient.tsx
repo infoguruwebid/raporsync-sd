@@ -353,7 +353,7 @@ export function DashboardClient() {
               <span className="mono-label">PROGRES PENILAIAN KELAS {dash.activeKelas}</span>
               <h2 style={{ fontSize: 'var(--t-l)', fontWeight: 700 }}>Kelengkapan Nilai per Mata Pelajaran</h2>
             </div>
-            <span className="badge badge-ok">PAI &amp; PJOK Sinkron Otomatis dari Guru Mapel</span>
+            <span className="badge badge-ok">PAI &amp; PJOK Sinkron Dua Arah (Guru Kelas &amp; Guru Mapel)</span>
           </div>
 
           <div className="table-scroll">
@@ -374,9 +374,9 @@ export function DashboardClient() {
                     <td>
                       <span className={`badge ${m.pemilikRole === 'GURU_KELAS' ? 'badge-ok' : 'badge-warn'}`}>
                         {m.pemilikRole === 'GURU_PAI'
-                          ? 'Guru Mapel PAI (Auto-Sync)'
+                          ? 'Guru PAI & Guru Kelas'
                           : m.pemilikRole === 'GURU_PJOK'
-                            ? 'Guru Mapel PJOK (Auto-Sync)'
+                            ? 'Guru PJOK & Guru Kelas'
                             : 'Guru Kelas'}
                       </span>
                     </td>

@@ -20,7 +20,7 @@ var COL_USER = {
 };
 
 var COL_MAPEL = {
-  ID: 0, KODE: 1, NAMA: 2, KATEGORI: 3, PEMILIK_ROLE: 4, URUTAN: 5
+  ID: 0, KODE: 1, NAMA: 2, KATEGORI: 3, PEMILIK_ROLE: 4, URUTAN: 5, KELAS_BERLAKU: 6
 };
 
 var COL_SISWA = {
@@ -148,8 +148,12 @@ function jsonOut_(obj) {
 
 function ensureReady_() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
-  if (!ss.getSheetByName(SHEET_NAMES.SEKOLAH) || !ss.getSheetByName(SHEET_NAMES.KEHADIRAN)) {
+  var props = PropertiesService.getScriptProperties();
+  if (!ss.getSheetByName(SHEET_NAMES.SEKOLAH)
+    || !ss.getSheetByName(SHEET_NAMES.KEHADIRAN)
+    || props.getProperty('MIGRATED_KKA_V13') !== '1') {
     setupDatabase();
+    props.setProperty('MIGRATED_KKA_V13', '1');
   }
 }
 
@@ -256,8 +260,20 @@ function getMapelList_() {
       kategori: String(r[COL_MAPEL.KATEGORI] || ''),
       pemilikRole: String(r[COL_MAPEL.PEMILIK_ROLE] || 'GURU_KELAS'),
       urutan: Number(r[COL_MAPEL.URUTAN] || 99),
+      kelasBerlaku: String(r[COL_MAPEL.KELAS_BERLAKU] || 'ALL').trim() || 'ALL',
     };
   }).sort(function (a, b) { return a.urutan - b.urutan; });
+}
+
+function isMapelForKelas_(mapelObj, kelas) {
+  var spec = String((mapelObj && mapelObj.kelasBerlaku) || 'ALL').trim().toUpperCase();
+  if (!spec || spec === 'ALL') return true;
+  var allowed = spec.split(',').map(function (s) { return s.trim(); });
+  return allowed.indexOf(String(kelas)) !== -1;
+}
+
+function getMapelForKelas_(kelas) {
+  return getMapelList_().filter(function (m) { return isMapelForKelas_(m, kelas); });
 }
 
 function getPublicBootstrap_() {
@@ -341,15 +357,9 @@ function checkWritePermission_(user, kelas, mapelCode) {
     if (mapelCode === 'PJOK') return { canEdit: true, reason: '' };
     return { canEdit: false, reason: 'Guru Mapel PJOK hanya dapat mengedit mata pelajaran PJOK.' };
   }
-  // Guru Kelas I - VI
+  // Guru Kelas I - VI (termasuk dapat mengisi PAI & PJOK kelasnya)
   if (String(user.kelasAkses) !== String(kelas)) {
     return { canEdit: false, reason: 'Anda hanya berwenang mengedit Kelas ' + user.kelasAkses + '.' };
-  }
-  if (mapelCode === 'PAI' || mapelCode === 'PJOK') {
-    return {
-      canEdit: false,
-      reason: 'Nilai ' + mapelCode + ' dikelola oleh Guru Mapel ' + mapelCode + ' dan otomatis tersinkron ke kelas Anda.',
-    };
   }
   return { canEdit: true, reason: '' };
 }
@@ -358,7 +368,8 @@ function handleGetDashboard_(user, payload) {
   var sekolah = getSekolahObj_();
   var semester = Number((payload && payload.semester) || sekolah.semesterAktif || 1);
   var tahun = String((payload && payload.tahunPelajaran) || sekolah.tahunPelajaran);
-  var mapelList = getMapelList_();
+  var targetKelas = user.kelasAkses !== 'ALL' ? Number(user.kelasAkses) : Number((payload && payload.kelas) || 2);
+  var mapelList = getMapelForKelas_(targetKelas);
 
   var siswaRows = getSheetRows_(SHEET_NAMES.SISWA).rows.filter(function (r) {
     return String(r[COL_SISWA.STATUS_AKTIF]) === 'AKTIF';
@@ -370,7 +381,6 @@ function handleGetDashboard_(user, payload) {
     return String(r[COL_SUMATIF.TAHUN]) === tahun && Number(r[COL_SUMATIF.SEMESTER]) === semester;
   });
 
-  var targetKelas = user.kelasAkses !== 'ALL' ? Number(user.kelasAkses) : Number((payload && payload.kelas) || 2);
   var siswaKelas = siswaRows.filter(function (r) {
     return user.roleCode === 'GURU_PAI' || user.roleCode === 'GURU_PJOK' || user.roleCode === 'ADMIN'
       ? true
@@ -864,7 +874,7 @@ function handleGetLegerKelas_(user, payload) {
   }
   var semester = Number(payload.semester || sekolah.semesterAktif || 1);
   var tahun = String(payload.tahunPelajaran || sekolah.tahunPelajaran);
-  var mapels = getMapelList_();
+  var mapels = getMapelForKelas_(kelas);
   var students = getActiveStudentsPaged_(kelas, payload.search, payload.limit || 60, payload.offset || 0);
 
   var scores = {};
@@ -889,10 +899,7 @@ function handleGetJuaraKelas_(user, payload) {
   var sekolah = getSekolahObj_();
   var semester = Number(payload.semester || sekolah.semesterAktif || 1);
   var tahun = String(payload.tahunPelajaran || sekolah.tahunPelajaran);
-  var mapels = getMapelList_();
-  var mapelCount = mapels.length;
-  var activeMapelSet = {};
-  mapels.forEach(function (m) { activeMapelSet[m.kode] = true; });
+  var allMapels = getMapelList_();
 
   var reqKelas = payload.kelas;
   var targetClasses = [];
@@ -918,13 +925,15 @@ function handleGetJuaraKelas_(user, payload) {
   sumatifRows.forEach(function (r) {
     var kode = String(r[COL_SUMATIF.KODE_MAPEL]);
     var nr = r[COL_SUMATIF.NILAI_RAPORT];
-    if (!activeMapelSet[kode] || nr === '' || nr === null || nr === undefined || isNaN(Number(nr))) return;
+    if (nr === '' || nr === null || nr === undefined || isNaN(Number(nr))) return;
     var sid = String(r[COL_SUMATIF.ID_SISWA]);
     if (!scoreByStudent[sid]) scoreByStudent[sid] = {};
     scoreByStudent[sid][kode] = Number(nr);
   });
 
   var classesResult = targetClasses.map(function (kls) {
+    var classMapels = allMapels.filter(function (m) { return isMapelForKelas_(m, kls); });
+    var mapelCount = classMapels.length;
     var studentsInClass = allSiswaRows.filter(function (r) {
       return Number(r[COL_SISWA.KELAS]) === kls;
     });
@@ -934,7 +943,7 @@ function handleGetJuaraKelas_(user, payload) {
       var sMap = scoreByStudent[sid] || {};
       var totalNilai = 0;
       var filledCount = 0;
-      mapels.forEach(function (m) {
+      classMapels.forEach(function (m) {
         if (Object.prototype.hasOwnProperty.call(sMap, m.kode)) {
           totalNilai += sMap[m.kode];
           filledCount++;
@@ -1419,17 +1428,18 @@ function handleSaveMapel_(user, payload) {
     var rows = getSheetRows_(SHEET_NAMES.MAPEL).rows;
     for (var i = 0; i < rows.length; i++) {
       if (String(rows[i][COL_MAPEL.KODE]) === kode) {
-        sheet.getRange(i + 2, COL_MAPEL.NAMA + 1, 1, 4).setValues([[
+        sheet.getRange(i + 2, COL_MAPEL.NAMA + 1, 1, 5).setValues([[
           nama,
           sanitizeText_(payload.kategori || 'WAJIB'),
           sanitizeText_(payload.pemilikRole || 'GURU_KELAS'),
           Number(payload.urutan || (i + 1)),
+          sanitizeText_(payload.kelasBerlaku || rows[i][COL_MAPEL.KELAS_BERLAKU] || 'ALL'),
         ]]);
         return { message: 'Mata pelajaran diperbarui.' };
       }
     }
     var newId = generateNextId_(sheet, COL_MAPEL.ID, 'MPL');
-    sheet.appendRow([newId, kode, nama, sanitizeText_(payload.kategori || 'WAJIB'), sanitizeText_(payload.pemilikRole || 'GURU_KELAS'), Number(payload.urutan || 99)]);
+    sheet.appendRow([newId, kode, nama, sanitizeText_(payload.kategori || 'WAJIB'), sanitizeText_(payload.pemilikRole || 'GURU_KELAS'), Number(payload.urutan || 99), sanitizeText_(payload.kelasBerlaku || 'ALL')]);
     return { message: 'Mata pelajaran baru ditambahkan.' };
   } finally {
     lock.releaseLock();

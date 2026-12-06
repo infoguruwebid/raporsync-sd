@@ -43,6 +43,17 @@ export interface MapelItem {
   kategori: string;
   pemilikRole: string;
   urutan: number;
+  kelasBerlaku?: string;
+}
+
+export function filterMapelsForRoleAndClass(mapels: MapelItem[], roleCode: string, kelas: number): MapelItem[] {
+  return mapels.filter((m) => {
+    if (roleCode === 'GURU_PAI') return m.kode === 'PAI';
+    if (roleCode === 'GURU_PJOK') return m.kode === 'PJOK';
+    const spec = String(m.kelasBerlaku || 'ALL').trim().toUpperCase();
+    if (!spec || spec === 'ALL') return true;
+    return spec.split(',').map((s) => s.trim()).includes(String(kelas));
+  });
 }
 
 export interface SiswaItem {
