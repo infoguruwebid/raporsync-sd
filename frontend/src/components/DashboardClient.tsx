@@ -345,6 +345,67 @@ export function DashboardClient() {
         </Link>
       </div>
 
+      {/* Bagan Persentase Kelengkapan Nilai per Kelas & per Mapel */}
+      {dash && (
+        <div className="chart-grid">
+          <div className="card" style={{ display: 'grid', gap: '0.85rem', alignContent: 'start' }}>
+            <div>
+              <span className="mono-label">BAGAN PERSENTASE NILAI PER KELAS (I–VI)</span>
+              <h2 style={{ fontSize: 'var(--t-m)', fontWeight: 700 }}>Kelengkapan Nilai Semua Kelas</h2>
+            </div>
+            <div className="bar-list">
+              {dash.syncClasses.map((cls) => {
+                const isActive = cls.kelas === dash.activeKelas;
+                return (
+                  <div key={cls.kelas} className={`bar-row ${isActive ? 'is-active' : ''}`}>
+                    <div className="bar-row__head">
+                      <span>
+                        <strong>Kelas {cls.kelas}</strong>{' '}
+                        <span className="text-muted">({cls.totalSiswa} siswa)</span>
+                      </span>
+                      <span className="tabular" style={{ fontWeight: 700, color: cls.percentAll === 100 ? 'var(--c-accent)' : 'var(--c-fg)' }}>
+                        {cls.percentAll}%
+                      </span>
+                    </div>
+                    <div className="bar-track" role="progressbar" aria-valuenow={cls.percentAll} aria-valuemin={0} aria-valuemax={100} aria-label={`Persentase nilai Kelas ${cls.kelas}`}>
+                      <div className="bar-fill" style={{ width: `${cls.percentAll}%` }} />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="card" style={{ display: 'grid', gap: '0.85rem', alignContent: 'start' }}>
+            <div>
+              <span className="mono-label">BAGAN PERSENTASE PER MAPEL · KELAS {dash.activeKelas}</span>
+              <h2 style={{ fontSize: 'var(--t-m)', fontWeight: 700 }}>Progres Mata Pelajaran</h2>
+            </div>
+            <div className="bar-list">
+              {dash.mapelSummary.map((m) => {
+                const pct = m.totalSiswa > 0 ? Math.min(100, Math.round((m.filledCount / m.totalSiswa) * 100)) : 0;
+                return (
+                  <div key={m.kode} className="bar-row">
+                    <div className="bar-row__head">
+                      <span>
+                        <strong>{m.nama}</strong>{' '}
+                        <span className="text-muted">({m.filledCount}/{m.totalSiswa})</span>
+                      </span>
+                      <span className="tabular" style={{ fontWeight: 700, color: pct === 100 ? 'var(--c-accent)' : 'var(--c-fg)' }}>
+                        {pct}%
+                      </span>
+                    </div>
+                    <div className="bar-track" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label={`Persentase ${m.nama}`}>
+                      <div className={`bar-fill ${pct === 100 ? 'is-complete' : ''}`} style={{ width: `${pct}%` }} />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Rekap Progres Mapel Kelas & Sinkronisasi PAI/PJOK */}
       {dash && (
         <div className="card" style={{ display: 'grid', gap: '0.9rem' }}>

@@ -10,7 +10,19 @@ export function Footer() {
           <span className="mono-label">ARSIP PENGOLAHAN NILAI RAPORT</span>
           <strong style={{ fontSize: 'var(--t-l)', letterSpacing: '-0.02em' }}>{site.name}</strong>
           <p className="text-muted">
-            Terintegrasi Google Apps Script &amp; Google Spreadsheet · Sinkronisasi Lintas Kelas PAI &amp; PJOK
+            Terintegrasi Google Apps Script &amp; Google Spreadsheet · Sinkronisasi Lintas Kelas PAI &amp; PJOK ·{' '}
+            <span>
+              created by{' '}
+              <a
+                href="https://wa.me/6289514437612"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="link"
+                style={{ fontWeight: 600, color: 'var(--c-fg)' }}
+              >
+                UbayLabs
+              </a>
+            </span>
           </p>
         </div>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '1.25rem', alignItems: 'center', fontSize: 'var(--t-s)' }}>

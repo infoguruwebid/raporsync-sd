@@ -438,6 +438,55 @@
   background: linear-gradient(180deg, rgba(20, 83, 45, 0.06) 0%, #FFFFFF 55%);
 }
 
+/* Dashboard Percentage Charts */
+.chart-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.95rem;
+}
+@media (max-width: 860px) {
+  .chart-grid { grid-template-columns: 1fr; }
+}
+
+.bar-list {
+  display: grid;
+  gap: 0.65rem;
+}
+
+.bar-row {
+  display: grid;
+  gap: 0.28rem;
+  padding: 0.35rem 0.5rem;
+  border-radius: var(--radius);
+}
+.bar-row.is-active {
+  background: var(--c-accent-soft);
+}
+
+.bar-row__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.5rem;
+  font-size: var(--t-s);
+}
+
+.bar-track {
+  width: 100%;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--c-surface-muted);
+  border: 1px solid var(--c-line);
+  overflow: hidden;
+}
+
+.bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--c-accent);
+  transition: width 0.45s cubic-bezier(0.165, 0.84, 0.44, 1);
+}
+
 /* Workspace Section & Tabs */
 .workspace-page {
   padding-block: clamp(1.4rem, 2.6vw, 2.5rem);

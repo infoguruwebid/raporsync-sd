@@ -551,6 +551,23 @@ export function InputClient() {
           </table>
         </div>
       )}
+
+      {matrix && matrix.tps.length > 0 && (
+        <div className="keterangan-box">
+          <strong>
+            DAFTAR DESKRIPSI TP — {availableMapels.find((m) => m.kode === mapel)?.nama || mapel} (KELAS {kelas} · SEMESTER {semester}) :
+          </strong>
+          <span className="text-muted">
+            Otomatisasi T/R: nilai TP terendah tiap siswa ditandai <strong>R</strong> (Perlu Dioptimalkan) dan TP lainnya ditandai <strong>T</strong> (Tercapai Optimal), tetap dapat diubah manual di menu HASIL.
+          </span>
+          {matrix.tps.map((tp) => (
+            <div key={tp.id} style={{ lineHeight: 1.5 }}>
+              &gt; <strong className="tabular">{tp.kodeTP}</strong>
+              {tp.lingkupMateri ? ` [${tp.lingkupMateri}]` : ''} : {tp.deskripsi}
+            </div>
+          ))}
+        </div>
+      )}
     </section>
   );
 }

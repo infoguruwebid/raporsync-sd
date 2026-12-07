@@ -185,7 +185,7 @@ Login menggunakan **Pemilihan Jabatan/Kelas + PIN Khusus** (6 digit/karakter, da
 
 ### Logika Bisnis & Formula Hitung yang Berlaku Saat Ini
 - `NilaiRaport = Math.round((RataHarian + NilaiSTS + NilaiSAS) / 3)`
-- Otomatisasi status `T`/`R` menggunakan `KKTPDefault` (default `75`), selama `IsManualOverride` bernilai `FALSE`.
+- Otomatisasi status `T`/`R` berbasis perbandingan nilai TP siswa per mapel (`computeAutoTPStatusMap_`): jika terdapat $\ge 2$ TP bernilai dan `minScore < maxScore`, TP dengan nilai terendah (`=== minScore`) otomatis ditandai `R` dan lainnya `T`; jika baru 1 TP atau semua nilai sama, semuanya `T`. Tetap dapat di-override manual via dropdown di menu HASIL (`IsManualOverride = TRUE`).
 - Baik **Guru Mapel PAI/PJOK** (untuk Kelas 1–6) maupun **Guru Kelas I–VI** (untuk kelasnya masing-masing) berwenang mengisi/mengedit nilai, status `T`/`R`, upload masal, dan TP mapel `PAI` & `PJOK` secara kolaboratif dua arah pada satu sumber data Spreadsheet.
 - Mapel `Koding dan Kecerdasan Artifisial (KKA)` difilter melalui kolom `DataMapel.KelasBerlaku` agar tampil khusus di Kelas 5 (beserta 9 TP Semester 1 Fase C).
 
@@ -195,3 +195,4 @@ Login menggunakan **Pemilihan Jabatan/Kelas + PIN Khusus** (6 digit/karakter, da
 - `[v1.1.0]` Penambahan fitur **Format & Upload Nilai Masal (.xlsx/.csv)** dinamis per Kelas + Mapel + Semester pada menu Input Nilai (`InputClient.tsx`, `excel.ts`), serta **Menu Juara Kelas (`/juara/`)** yang menampilkan Ranking 1–3 dan peringkat lengkap per kelas (`code.gs` `getJuaraKelas`, `JuaraClient.tsx`, `Header.tsx`, `DashboardClient.tsx`).
 - `[v1.2.0]` Penambahan **Menu Kehadiran (`/kehadiran/`)** dengan tab database `DataKehadiran` (Safe Migration otomatis di `setup.gs` & `code.gs` `ensureReady_`), serta perbaikan parsing & tampilan tanggal lahir siswa (`formatDateStr_` di `code.gs` & `formatTanggalIndo` di `SettingClient.tsx`).
 - `[v1.3.0]` Penambahan Mapel **Koding dan Kecerdasan Artifisial (`KKA`)** khusus Kelas 5 beserta 9 TP Semester 1 (via kolom `KelasBerlaku` & `migrateMapelAndKKA_`), serta pembukaan izin tulis mapel `PAI` dan `PJOK` bagi akun **Guru Kelas I–VI** (`checkWritePermission_` & `filterMapelsForRoleAndClass`).
+- `[v1.4.0]` Daftar deskripsi TP di bawah tabel Input Nilai (`InputClient.tsx`), otomatisasi `T`/`R` berbasis nilai TP terendah siswa (`computeAutoTPStatusMap_` di `code.gs`), bagan persentase nilai per kelas & per mapel di Dashboard (`DashboardClient.tsx`), serta tautan footer `created by UbayLabs` ke `wa.me/6289514437612` (`Footer.tsx`).

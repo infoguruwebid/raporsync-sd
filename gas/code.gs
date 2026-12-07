@@ -413,16 +413,35 @@ function handleGetDashboard_(user, payload) {
     };
   });
 
-  // Status sinkronisasi PAI & PJOK untuk kelas I-VI
+  // Persentase kelengkapan mapel & status sinkronisasi PAI/PJOK untuk kelas I-VI
   var syncClasses = [1, 2, 3, 4, 5, 6].map(function (kls) {
     var totalKls = siswaRows.filter(function (r) { return Number(r[COL_SISWA.KELAS]) === kls; }).length;
+    var klsMapels = getMapelForKelas_(kls);
+    var klsMapelSet = {};
+    klsMapels.forEach(function (m) { klsMapelSet[m.kode] = true; });
+    var filledSlot = sumatifRows.filter(function (r) {
+      return Number(r[COL_SUMATIF.KELAS]) === kls
+        && klsMapelSet[String(r[COL_SUMATIF.KODE_MAPEL])]
+        && r[COL_SUMATIF.NILAI_RAPORT] !== '';
+    }).length;
+    var totalSlot = totalKls * klsMapels.length;
+    var percentAll = totalSlot > 0 ? Math.round((filledSlot / totalSlot) * 100) : 0;
     var paiDone = sumatifRows.filter(function (r) {
       return Number(r[COL_SUMATIF.KELAS]) === kls && String(r[COL_SUMATIF.KODE_MAPEL]) === 'PAI' && r[COL_SUMATIF.NILAI_RAPORT] !== '';
     }).length;
     var pjokDone = sumatifRows.filter(function (r) {
       return Number(r[COL_SUMATIF.KELAS]) === kls && String(r[COL_SUMATIF.KODE_MAPEL]) === 'PJOK' && r[COL_SUMATIF.NILAI_RAPORT] !== '';
     }).length;
-    return { kelas: kls, totalSiswa: totalKls, paiDone: paiDone, pjokDone: pjokDone };
+    return {
+      kelas: kls,
+      totalSiswa: totalKls,
+      totalMapel: klsMapels.length,
+      filledSlot: filledSlot,
+      totalSlot: totalSlot,
+      percentAll: percentAll,
+      paiDone: paiDone,
+      pjokDone: pjokDone,
+    };
   });
 
   return {
@@ -649,8 +668,9 @@ function handleSaveNilaiBatch_(user, payload) {
       if (!idSiswa) return;
       var harianObj = entry.harian || {};
       var scoresForAvg = [];
+      var studentTpScores = {};
 
-      // Update Harian TP & cache latest score per active TP
+      // Update Harian TP & kumpulkan seluruh skor TP siswa untuk menentukan nilai terendah
       activeTPs.forEach(function (tp) {
         var key = idSiswa + '|' + tp.id;
         var hasIncoming = Object.prototype.hasOwnProperty.call(harianObj, tp.id);
@@ -665,24 +685,28 @@ function handleSaveNilaiBatch_(user, payload) {
             sHarian.appendRow([newId, tahun, semester, scope.kelas, scope.mapel, idSiswa, tp.id, skorVal, nowIso, user.id]);
             harianIndex[key] = { rowNum: sHarian.getLastRow(), id: newId, skor: skorVal };
           }
-
-          // Auto-sync HasilRaporTP jika belum override manual
-          if (skorVal !== '') {
-            var autoStatus = Number(skorVal) >= kktp ? 'T' : 'R';
-            if (hasilIndex[key]) {
-              if (!hasilIndex[key].isManual) {
-                sHasil.getRange(hasilIndex[key].rowNum, COL_HASIL.STATUS + 1, 1, 4).setValues([[autoStatus, 'FALSE', nowIso, user.id]]);
-              }
-            } else {
-              var newHasilId = generateNextId_(sHasil, COL_HASIL.ID, 'HSL');
-              sHasil.appendRow([newHasilId, tahun, semester, scope.kelas, scope.mapel, idSiswa, tp.id, autoStatus, 'FALSE', nowIso, user.id]);
-              hasilIndex[key] = { rowNum: sHasil.getLastRow(), id: newHasilId, isManual: false };
-            }
-          }
         }
 
         if (skorVal !== '') {
           scoresForAvg.push(Number(skorVal));
+          studentTpScores[tp.id] = Number(skorVal);
+        }
+      });
+
+      // Auto-sync HasilRaporTP: nilai terendah siswa = 'R', sisanya = 'T' (kecuali sudah override manual)
+      var autoStatuses = computeAutoTPStatusMap_(studentTpScores);
+      activeTPs.forEach(function (tp) {
+        var autoStatus = autoStatuses[tp.id];
+        if (!autoStatus) return;
+        var key = idSiswa + '|' + tp.id;
+        if (hasilIndex[key]) {
+          if (!hasilIndex[key].isManual) {
+            sHasil.getRange(hasilIndex[key].rowNum, COL_HASIL.STATUS + 1, 1, 4).setValues([[autoStatus, 'FALSE', nowIso, user.id]]);
+          }
+        } else {
+          var newHasilId = generateNextId_(sHasil, COL_HASIL.ID, 'HSL');
+          sHasil.appendRow([newHasilId, tahun, semester, scope.kelas, scope.mapel, idSiswa, tp.id, autoStatus, 'FALSE', nowIso, user.id]);
+          hasilIndex[key] = { rowNum: sHasil.getLastRow(), id: newHasilId, isManual: false };
         }
       });
 
@@ -710,6 +734,31 @@ function handleSaveNilaiBatch_(user, payload) {
   } finally {
     lock.releaseLock();
   }
+}
+
+function computeAutoTPStatusMap_(tpScoreMap) {
+  var keys = Object.keys(tpScoreMap).filter(function (k) {
+    var v = tpScoreMap[k];
+    return v !== '' && v !== null && v !== undefined && !isNaN(Number(v));
+  });
+  var result = {};
+  if (!keys.length) return result;
+  if (keys.length === 1) {
+    result[keys[0]] = 'T';
+    return result;
+  }
+  var minScore = Infinity;
+  var maxScore = -Infinity;
+  keys.forEach(function (k) {
+    var n = Number(tpScoreMap[k]);
+    if (n < minScore) minScore = n;
+    if (n > maxScore) maxScore = n;
+  });
+  keys.forEach(function (k) {
+    var n = Number(tpScoreMap[k]);
+    result[k] = (minScore < maxScore && n === minScore) ? 'R' : 'T';
+  });
+  return result;
 }
 
 function handleGetHasilMatrix_(user, payload) {
@@ -757,13 +806,21 @@ function handleGetHasilMatrix_(user, payload) {
     }
   });
 
-  // Fallback otomatis dari nilai harian jika belum pernah disimpan di HasilRaporTP
+  // Fallback otomatis dari nilai harian (nilai terendah = R, sisanya = T) jika belum pernah disimpan di HasilRaporTP
   paged.items.forEach(function (st) {
+    var stScores = {};
     tps.forEach(function (tp) {
       var key = st.id + '|' + tp.id;
-      if (!hasilMap[key] && harianMap[key] !== undefined && harianMap[key] !== '') {
+      if (harianMap[key] !== undefined && harianMap[key] !== '') {
+        stScores[tp.id] = harianMap[key];
+      }
+    });
+    var autoMap = computeAutoTPStatusMap_(stScores);
+    tps.forEach(function (tp) {
+      var key = st.id + '|' + tp.id;
+      if (!hasilMap[key] && autoMap[tp.id]) {
         hasilMap[key] = {
-          status: Number(harianMap[key]) >= kktp ? 'T' : 'R',
+          status: autoMap[tp.id],
           isManual: false,
         };
       }
@@ -820,28 +877,33 @@ function handleSaveHasilBatch_(user, payload) {
     }
 
     if (payload.resetFromDaily) {
-      var harianMap = {};
+      var byStudent = {};
       getSheetRows_(SHEET_NAMES.NILAI_HARIAN).rows.forEach(function (r) {
         if (String(r[COL_HARIAN.TAHUN]) === tahun && Number(r[COL_HARIAN.SEMESTER]) === semester
           && Number(r[COL_HARIAN.KELAS]) === scope.kelas && String(r[COL_HARIAN.KODE_MAPEL]) === scope.mapel) {
-          harianMap[String(r[COL_HARIAN.ID_SISWA]) + '|' + String(r[COL_HARIAN.ID_TP])] = r[COL_HARIAN.SKOR];
+          var sid = String(r[COL_HARIAN.ID_SISWA]);
+          var tid = String(r[COL_HARIAN.ID_TP]);
+          if (!byStudent[sid]) byStudent[sid] = {};
+          byStudent[sid][tid] = r[COL_HARIAN.SKOR];
         }
       });
       var resetCount = 0;
-      Object.keys(harianMap).forEach(function (key) {
-        var skor = harianMap[key];
-        if (skor === '' || skor === null || skor === undefined) return;
-        var st = Number(skor) >= kktp ? 'T' : 'R';
-        var parts = key.split('|');
-        if (hasilIndex[key]) {
-          sHasil.getRange(hasilIndex[key].rowNum, COL_HASIL.STATUS + 1, 1, 4).setValues([[st, 'FALSE', nowIso, user.id]]);
-        } else {
-          var newId = generateNextId_(sHasil, COL_HASIL.ID, 'HSL');
-          sHasil.appendRow([newId, tahun, semester, scope.kelas, scope.mapel, parts[0], parts[1], st, 'FALSE', nowIso, user.id]);
-        }
-        resetCount++;
+      Object.keys(byStudent).forEach(function (sid) {
+        var autoMap = computeAutoTPStatusMap_(byStudent[sid]);
+        Object.keys(autoMap).forEach(function (tid) {
+          var st = autoMap[tid];
+          var key = sid + '|' + tid;
+          if (hasilIndex[key]) {
+            sHasil.getRange(hasilIndex[key].rowNum, COL_HASIL.STATUS + 1, 1, 4).setValues([[st, 'FALSE', nowIso, user.id]]);
+          } else {
+            var newId = generateNextId_(sHasil, COL_HASIL.ID, 'HSL');
+            sHasil.appendRow([newId, tahun, semester, scope.kelas, scope.mapel, sid, tid, st, 'FALSE', nowIso, user.id]);
+            hasilIndex[key] = { rowNum: sHasil.getLastRow() };
+          }
+          resetCount++;
+        });
       });
-      return { saved: resetCount, message: 'Berhasil menyinkronkan ulang T/R dari nilai harian (' + resetCount + ' sel).' };
+      return { saved: resetCount, message: 'Berhasil menyinkronkan ulang T/R (terendah = R, lainnya = T) untuk ' + resetCount + ' sel.' };
     }
 
     var updates = payload.updates || [];

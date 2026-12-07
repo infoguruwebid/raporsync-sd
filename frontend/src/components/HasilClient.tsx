@@ -326,7 +326,7 @@ export function HasilClient() {
               </button>
               <button type="button" className="btn-outline" onClick={handleResetAuto} disabled={saving}>
                 <IconSync size={15} />
-                <span>Isi Otomatis T/R dari Nilai Harian (KKTP {hasil.kktp})</span>
+                <span>Isi Otomatis T/R (Nilai Terendah = R, Lainnya = T)</span>
               </button>
             </div>
           )}

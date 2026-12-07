@@ -198,7 +198,16 @@ export function fetchDashboard(params: { kelas?: number; semester?: number }, fo
     totalSiswaScope: number;
     totalTPScope: number;
     mapelSummary: Array<{ kode: string; nama: string; pemilikRole: string; tpCount: number; filledCount: number; totalSiswa: number }>;
-    syncClasses: Array<{ kelas: number; totalSiswa: number; paiDone: number; pjokDone: number }>;
+    syncClasses: Array<{
+      kelas: number;
+      totalSiswa: number;
+      totalMapel: number;
+      filledSlot: number;
+      totalSlot: number;
+      percentAll: number;
+      paiDone: number;
+      pjokDone: number;
+    }>;
   }>('getDashboard', params, { useCache: true, cacheKey: `dashboard:${JSON.stringify(params)}`, forceRefresh });
 }
 
