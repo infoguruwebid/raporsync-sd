@@ -538,6 +538,41 @@
   font-size: 0.72rem;
   line-height: 1.2;
 }
+.rekap-sign-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(220px, 1fr));
+  gap: 1.5rem 2.5rem;
+  margin-top: 1.25rem;
+  padding: 0.75rem clamp(0.5rem, 4vw, 3rem) 0.25rem;
+  font-size: 0.88rem;
+  line-height: 1.45;
+}
+.rekap-sign-box {
+  display: grid;
+  justify-items: start;
+  gap: 0.1rem;
+}
+.rekap-sign-box--right {
+  justify-self: end;
+  min-width: 240px;
+}
+.rekap-sign-space {
+  height: 4.1rem;
+}
+.rekap-sign-name {
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+@media (max-width: 640px) {
+  .rekap-sign-grid {
+    grid-template-columns: 1fr;
+    padding-inline: 0.25rem;
+  }
+  .rekap-sign-box--right {
+    justify-self: start;
+  }
+}
 
 /* Workspace Section & Tabs */
 .workspace-page {
@@ -785,8 +820,128 @@ thead th.col-sticky-name {
   gap: 1.5rem;
 }
 
+@page {
+  size: A4 landscape;
+  margin: 10mm 11mm;
+}
+
 @media print {
   .site-header, .toolbar, .no-print, .site-footer { display: none !important; }
-  body { background: #fff; }
-  .table-scroll { overflow: visible; border: 1px solid #000; }
+  html, body {
+    background: #fff !important;
+    color: #000 !important;
+  }
+  .container {
+    max-width: 100% !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+  .workspace-page {
+    padding-block: 0 !important;
+    gap: 0.6rem !important;
+  }
+  .rekap-card {
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+    background: #fff !important;
+    gap: 0.55rem !important;
+  }
+  .rekap-head {
+    font-size: 10.5pt;
+    line-height: 1.25;
+    padding-bottom: 0.35rem;
+    border-bottom: 1.5px solid #000;
+    color: #000;
+  }
+  .table-scroll {
+    overflow: visible !important;
+    border: none !important;
+    border-radius: 0 !important;
+    background: #fff !important;
+  }
+  .rekap-table {
+    width: 100% !important;
+    font-size: 8.4pt !important;
+    border: 1px solid #000 !important;
+    border-collapse: collapse !important;
+  }
+  .rekap-table th,
+  .rekap-table td {
+    border: 1px solid #000 !important;
+    padding: 3px 4px !important;
+    color: #000 !important;
+  }
+  .rekap-table thead th,
+  .rekap-table thead tr.sub-head th {
+    background: #eef2ef !important;
+    color: #000 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+    font-weight: 700 !important;
+  }
+  .rekap-table .col-sticky-name {
+    position: static !important;
+    background: transparent !important;
+    min-width: 135px !important;
+    max-width: 210px !important;
+    font-size: 8.4pt !important;
+    white-space: normal !important;
+  }
+  .rekap-table .rekap-th-no {
+    width: 24px !important;
+  }
+  .rekap-table .rekap-mapel-th {
+    min-width: 24px !important;
+    max-width: 34px !important;
+    width: 28px !important;
+    padding: 4px 2px !important;
+    vertical-align: bottom !important;
+    text-align: center !important;
+  }
+  .rekap-table .rekap-mapel-label {
+    display: inline-block;
+    writing-mode: vertical-rl;
+    transform: rotate(180deg);
+    max-height: 98px;
+    font-size: 7.4pt;
+    line-height: 1.15;
+    text-align: left;
+    white-space: normal;
+  }
+  .rekap-table .rekap-th-jml {
+    width: 34px !important;
+    font-size: 7.6pt !important;
+  }
+  .rekap-table .rekap-th-capaian,
+  .rekap-table .rekap-th-rata {
+    width: 54px !important;
+    white-space: normal !important;
+    font-size: 7.4pt !important;
+    line-height: 1.15 !important;
+  }
+  .rekap-table tbody tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  .rekap-sign-grid {
+    display: grid !important;
+    grid-template-columns: repeat(2, 1fr) !important;
+    gap: 1rem 3rem !important;
+    margin-top: 0.75rem !important;
+    padding: 0.25rem 2.25rem 0 !important;
+    font-size: 9pt !important;
+    color: #000 !important;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  .rekap-sign-box--right {
+    justify-self: end !important;
+    min-width: 220px !important;
+  }
+  .rekap-sign-space {
+    height: 3.4rem !important;
+  }
 }

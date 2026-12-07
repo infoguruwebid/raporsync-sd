@@ -244,6 +244,11 @@ export function exportRekapNilaiXlsx(params: {
   kelas: number;
   semester: number;
   tahunPelajaran: string;
+  kepalaSekolah?: string;
+  nipKepsek?: string;
+  guruKelas?: string;
+  nipGuru?: string;
+  tempatTanggal?: string;
   mapels: Array<{ kode: string; nama: string }>;
   rows: Array<{
     no: number;
@@ -254,8 +259,21 @@ export function exportRekapNilaiXlsx(params: {
     rataRata: number | string;
   }>;
 }) {
-  const { namaSekolah, kelas, semester, tahunPelajaran, mapels, rows } = params;
+  const {
+    namaSekolah,
+    kelas,
+    semester,
+    tahunPelajaran,
+    kepalaSekolah,
+    nipKepsek,
+    guruKelas,
+    nipGuru,
+    tempatTanggal,
+    mapels,
+    rows,
+  } = params;
   const semText = semester === 1 ? 'SEMESTER I (GANJIL)' : 'SEMESTER II (GENAP)';
+  const romawi = ['I', 'II', 'III', 'IV', 'V', 'VI'][kelas - 1] || String(kelas);
   const mapelHeaders = mapels.map((m) => m.nama);
   const rekapSpan = Math.max(1, mapelHeaders.length + 2);
   const topRow: (string | number)[] = ['NO', 'Nama Siswa', 'REKAP MAPEL'];
@@ -263,6 +281,17 @@ export function exportRekapNilaiXlsx(params: {
   topRow.push('Rata-Rata');
 
   const subRow: (string | number)[] = ['', '', ...mapelHeaders, 'JML', 'CAPAIAN KELAS', ''];
+  const lastMapelCol = 2 + rekapSpan - 1;
+  const totalCols = lastMapelCol + 2;
+  const rightSignCol = Math.max(4, totalCols - 4);
+
+  const makeSignRow = (leftText: string, rightText: string): (string | number)[] => {
+    const row: (string | number)[] = new Array(totalCols).fill('');
+    row[1] = leftText;
+    row[rightSignCol] = rightText;
+    return row;
+  };
+
   const aoa: (string | number)[][] = [
     [namaSekolah.toUpperCase()],
     [semText],
@@ -271,10 +300,17 @@ export function exportRekapNilaiXlsx(params: {
     topRow,
     subRow,
     ...rows.map((r) => [r.no, r.nama, ...r.scores, r.jml, r.capaianKelas, r.rataRata]),
+    [],
+    makeSignRow('Mengetahui,', tempatTanggal || '.........................., ....................'),
+    makeSignRow('Kepala Sekolah,', `Guru Kelas ${romawi},`),
+    [],
+    [],
+    [],
+    makeSignRow(kepalaSekolah || '......................................', guruKelas || '......................................'),
+    makeSignRow(`NIP. ${nipKepsek || '-'}`, `NIP. ${nipGuru || '-'}`),
   ];
 
   const ws = XLSX.utils.aoa_to_sheet(aoa);
-  const lastMapelCol = 2 + rekapSpan - 1;
   ws['!merges'] = [
     { s: { r: 4, c: 0 }, e: { r: 5, c: 0 } },
     { s: { r: 4, c: 1 }, e: { r: 5, c: 1 } },

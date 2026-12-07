@@ -1030,8 +1030,23 @@ function handleGetLegerKelas_(user, payload) {
     }
   });
 
+  var guruKelas = { namaGuru: '', nipGuru: '' };
+  getSheetRows_(SHEET_NAMES.PENGGUNA).rows.forEach(function (ur) {
+    if (
+      !guruKelas.namaGuru &&
+      String(ur[COL_USER.STATUS_AKTIF]) === 'AKTIF' &&
+      (String(ur[COL_USER.ROLE_CODE]) === 'GURU_KELAS_' + kelas || String(ur[COL_USER.KELAS_AKSES]) === String(kelas))
+    ) {
+      guruKelas = {
+        namaGuru: String(ur[COL_USER.NAMA_GURU] || ''),
+        nipGuru: String(ur[COL_USER.NIP_GURU] || ''),
+      };
+    }
+  });
+
   return {
     sekolah: sekolah,
+    guruKelas: guruKelas,
     kelas: kelas,
     semester: semester,
     tahunPelajaran: tahun,

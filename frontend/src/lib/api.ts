@@ -345,6 +345,7 @@ export async function saveHasilBatch(payload: {
 export function fetchLegerKelas(params: { kelas: number; semester: number; search?: string }, forceRefresh = false) {
   return callGas<{
     sekolah?: SekolahProfile;
+    guruKelas?: { namaGuru: string; nipGuru: string };
     kelas: number;
     semester: number;
     tahunPelajaran: string;

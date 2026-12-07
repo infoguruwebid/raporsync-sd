@@ -104,9 +104,27 @@ export function RekapClient() {
     );
   }
 
-  const namaSekolah = leger?.sekolah?.namaSekolah || session.sekolah.namaSekolah;
+  const sekolahObj = leger?.sekolah || session.sekolah;
+  const namaSekolah = sekolahObj.namaSekolah;
   const semLabel = semester === 1 ? 'SEMESTER I (GANJIL)' : 'SEMESTER II (GENAP)';
   const canSwitchClass = session.user.kelasAkses === 'ALL';
+  const romawiKelas = ['I', 'II', 'III', 'IV', 'V', 'VI'][kelas - 1] || String(kelas);
+  const tempatTanggal =
+    sekolahObj.tempatTanggalRapor?.trim() ||
+    (sekolahObj.kabupaten
+      ? `${sekolahObj.kabupaten}, ..............................`
+      : '.........................., ..............................');
+  const kepalaSekolah = sekolahObj.kepalaSekolah?.trim() || '........................................';
+  const nipKepsek = sekolahObj.nipKepsek?.trim() || '-';
+  const isOwnClass = session.user.kelasAkses !== 'ALL' && Number(session.user.kelasAkses) === kelas;
+  const guruKelasNama =
+    leger?.guruKelas?.namaGuru?.trim() ||
+    (isOwnClass ? session.user.namaGuru?.trim() : '') ||
+    '........................................';
+  const guruKelasNip =
+    leger?.guruKelas?.nipGuru?.trim() ||
+    (isOwnClass ? session.user.nipGuru?.trim() : '') ||
+    '-';
 
   return (
     <section className="container workspace-page">
@@ -135,6 +153,11 @@ export function RekapClient() {
                     kelas: leger.kelas,
                     semester: leger.semester,
                     tahunPelajaran: leger.tahunPelajaran,
+                    kepalaSekolah,
+                    nipKepsek,
+                    guruKelas: guruKelasNama,
+                    nipGuru: guruKelasNip,
+                    tempatTanggal,
                     mapels: leger.mapels,
                     rows: computedRows,
                   })
@@ -143,10 +166,16 @@ export function RekapClient() {
                 <IconDownload size={15} />
                 <span>Export Excel (.xlsx)</span>
               </button>
-              <button type="button" className="btn" data-fill onClick={() => window.print()}>
+              <button
+                type="button"
+                className="btn"
+                data-fill
+                title="Buka dialog cetak browser — pilih printer atau Save as PDF (A4 Landscape)"
+                onClick={() => window.print()}
+              >
                 <span className="btn__fill" aria-hidden="true" />
                 <IconPrinter size={15} />
-                <span>Cetak Rekap</span>
+                <span>Cetak / Simpan PDF</span>
               </button>
             </>
           )}
@@ -204,7 +233,7 @@ export function RekapClient() {
       {errMsg && <div className="notice is-warn">{errMsg}</div>}
 
       {leger && (
-        <div className="card" style={{ display: 'grid', gap: '1rem' }}>
+        <div className="card rekap-card" style={{ display: 'grid', gap: '1rem' }}>
           <div className="rekap-head">
             <strong>{namaSekolah.toUpperCase()}</strong>
             <div>{semLabel}</div>
@@ -215,19 +244,19 @@ export function RekapClient() {
             <table className="ledger-table rekap-table">
               <thead>
                 <tr>
-                  <th rowSpan={2}>NO</th>
+                  <th rowSpan={2} className="rekap-th-no">NO</th>
                   <th rowSpan={2} className="col-sticky-name">Nama Siswa</th>
                   <th colSpan={leger.mapels.length + 2}>REKAP MAPEL</th>
-                  <th rowSpan={2}>Rata-Rata</th>
+                  <th rowSpan={2} className="rekap-th-rata">Rata-Rata</th>
                 </tr>
                 <tr className="sub-head">
                   {leger.mapels.map((m) => (
                     <th key={m.kode} className="rekap-mapel-th">
-                      {m.nama}
+                      <span className="rekap-mapel-label">{m.nama}</span>
                     </th>
                   ))}
-                  <th>JML</th>
-                  <th>CAPAIAN KELAS</th>
+                  <th className="rekap-th-jml">JML</th>
+                  <th className="rekap-th-capaian">CAPAIAN KELAS</th>
                 </tr>
               </thead>
               <tbody>
@@ -261,6 +290,24 @@ export function RekapClient() {
                 )}
               </tbody>
             </table>
+          </div>
+
+          <div className="rekap-sign-grid">
+            <div className="rekap-sign-box">
+              <span>Mengetahui,</span>
+              <span>Kepala Sekolah</span>
+              <div className="rekap-sign-space" aria-hidden="true" />
+              <span className="rekap-sign-name">{kepalaSekolah}</span>
+              <span>NIP. {nipKepsek}</span>
+            </div>
+
+            <div className="rekap-sign-box rekap-sign-box--right">
+              <span>{tempatTanggal}</span>
+              <span>Guru Kelas {romawiKelas}</span>
+              <div className="rekap-sign-space" aria-hidden="true" />
+              <span className="rekap-sign-name">{guruKelasNama}</span>
+              <span>NIP. {guruKelasNip}</span>
+            </div>
           </div>
         </div>
       )}
