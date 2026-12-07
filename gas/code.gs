@@ -806,7 +806,7 @@ function handleGetHasilMatrix_(user, payload) {
     }
   });
 
-  // Fallback otomatis dari nilai harian (nilai terendah = R, sisanya = T) jika belum pernah disimpan di HasilRaporTP
+  // Hitung otomatis dari nilai harian (nilai terendah = R, sisanya = T) untuk sel yang belum di-override manual
   paged.items.forEach(function (st) {
     var stScores = {};
     tps.forEach(function (tp) {
@@ -818,7 +818,7 @@ function handleGetHasilMatrix_(user, payload) {
     var autoMap = computeAutoTPStatusMap_(stScores);
     tps.forEach(function (tp) {
       var key = st.id + '|' + tp.id;
-      if (!hasilMap[key] && autoMap[tp.id]) {
+      if ((!hasilMap[key] || !hasilMap[key].isManual) && autoMap[tp.id]) {
         hasilMap[key] = {
           status: autoMap[tp.id],
           isManual: false,

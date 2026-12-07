@@ -1,6 +1,17 @@
 import * as XLSX from 'xlsx';
 import type { SiswaItem, TPItem } from './api';
 
+export function isSumatifComplete(sum?: {
+  rataHarian?: number | string;
+  sts?: number | string;
+  sas?: number | string;
+  nilaiRaport?: number | string;
+}): boolean {
+  if (!sum) return false;
+  const hasVal = (v: number | string | undefined) => v !== '' && v !== null && v !== undefined;
+  return hasVal(sum.rataHarian) && hasVal(sum.sts) && hasVal(sum.sas) && hasVal(sum.nilaiRaport);
+}
+
 /**
  * Ekspor Excel persis format import e-Rapor pada foto referensi:
  * Baris 1: FORMAT IMPORT NILAI RAPOR [MAPEL], KELAS [KELAS]
@@ -12,7 +23,7 @@ export function exportHasilERaporXlsx(params: {
   kelas: number;
   students: SiswaItem[];
   tps: TPItem[];
-  sumatifMap: Record<string, { nilaiRaport: number | string }>;
+  sumatifMap: Record<string, { rataHarian: number | string; sts: number | string; sas: number | string; nilaiRaport: number | string }>;
   hasilMap: Record<string, { status: string }>;
 }) {
   const { mapelNama, kelas, students, tps, sumatifMap, hasilMap } = params;
@@ -35,7 +46,7 @@ export function exportHasilERaporXlsx(params: {
     const statuses = tps.length
       ? tps.map((tp) => hasilMap[`${st.id}|${tp.id}`]?.status || '')
       : [''];
-    const allFilled = nilaiRaport !== '' && (tps.length === 0 || statuses.every((s) => s === 'T' || s === 'R'));
+    const allFilled = isSumatifComplete(sum);
     aoa.push([idx + 1, st.nisn || '-', st.nama, nilaiRaport, ...statuses, allFilled ? 'Valid' : 'Belum Lengkap']);
   });
 

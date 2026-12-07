@@ -9,7 +9,7 @@ import {
   saveHasilBatch,
   type AuthSession,
 } from '@/lib/api';
-import { exportHasilERaporXlsx } from '@/lib/excel';
+import { exportHasilERaporXlsx, isSumatifComplete } from '@/lib/excel';
 import { IconArrowRight, IconDownload, IconLock, IconPrinter, IconRefresh, IconSync } from './Icons';
 
 export function HasilClient() {
@@ -364,9 +364,7 @@ export function HasilClient() {
                 {hasil.students.map((st, idx) => {
                   const sum = hasil.sumatifMap[st.id];
                   const nilaiRapor = sum && sum.nilaiRaport !== '' && sum.nilaiRaport !== undefined ? sum.nilaiRaport : '';
-                  const statuses = hasil.tps.map((tp) => draftStatus[`${st.id}|${tp.id}`] || '');
-                  const isValid =
-                    nilaiRapor !== '' && (hasil.tps.length === 0 || statuses.every((s) => s === 'T' || s === 'R'));
+                  const isValid = isSumatifComplete(sum);
 
                   return (
                     <tr key={st.id}>
