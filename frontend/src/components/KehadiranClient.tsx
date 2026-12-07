@@ -6,6 +6,7 @@ import {
   fetchKehadiran,
   getStoredSession,
   loadDraftLocal,
+  prefetchClassBundle,
   saveDraftLocal,
   saveKehadiranBatch,
   type AuthSession,
@@ -105,7 +106,17 @@ export function KehadiranClient() {
   };
 
   useEffect(() => {
-    if (session) loadData(false);
+    if (!session) return;
+    loadData(false);
+    void prefetchClassBundle(kelas, semester);
+    const onCache = (ev: Event) => {
+      const k = (ev as CustomEvent<{ key?: string }>).detail?.key || '';
+      if (dirtyStudentsRef.current.size === 0 && (k.startsWith('kehadiran:') || k.startsWith('bundle:'))) {
+        loadData(false);
+      }
+    };
+    window.addEventListener('raporsync-cache-updated', onCache);
+    return () => window.removeEventListener('raporsync-cache-updated', onCache);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session, kelas, semester]);
 

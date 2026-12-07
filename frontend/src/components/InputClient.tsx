@@ -7,6 +7,7 @@ import {
   filterMapelsForRoleAndClass,
   getStoredSession,
   loadDraftLocal,
+  prefetchClassBundle,
   saveDraftLocal,
   saveNilaiBatch,
   type AuthSession,
@@ -150,7 +151,17 @@ export function InputClient() {
   };
 
   useEffect(() => {
-    if (session) loadData(false);
+    if (!session) return;
+    loadData(false);
+    void prefetchClassBundle(kelas, semester);
+    const onCache = (ev: Event) => {
+      const k = (ev as CustomEvent<{ key?: string }>).detail?.key || '';
+      if (dirtyStudentsRef.current.size === 0 && (k.startsWith('grade:') || k.startsWith('bundle:'))) {
+        loadData(false);
+      }
+    };
+    window.addEventListener('raporsync-cache-updated', onCache);
+    return () => window.removeEventListener('raporsync-cache-updated', onCache);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session, kelas, mapel, semester]);
 

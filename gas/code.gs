@@ -98,6 +98,8 @@ function doPost(e) {
     switch (action) {
       case 'getDashboard':
         return jsonOut_({ ok: true, data: handleGetDashboard_(user, payload) });
+      case 'getClassBundle':
+        return jsonOut_({ ok: true, data: handleGetClassBundle_(user, payload) });
       case 'getGradeMatrix':
         return jsonOut_({ ok: true, data: handleGetGradeMatrix_(user, payload) });
       case 'saveNilaiBatch':
@@ -151,14 +153,118 @@ function jsonOut_(obj) {
 }
 
 function ensureReady_() {
-  var ss = SpreadsheetApp.getActiveSpreadsheet();
   var props = PropertiesService.getScriptProperties();
-  if (!ss.getSheetByName(SHEET_NAMES.SEKOLAH)
-    || !ss.getSheetByName(SHEET_NAMES.KEHADIRAN)
-    || props.getProperty('MIGRATED_KKA_V13') !== '1') {
-    setupDatabase();
-    props.setProperty('MIGRATED_KKA_V13', '1');
+  if (props.getProperty('MIGRATED_KKA_V13') === '1') {
+    return;
   }
+  setupDatabase();
+  props.setProperty('MIGRATED_KKA_V13', '1');
+}
+
+var RS_CACHE_TTL = 21600;
+var RS_CHUNK_SIZE = 85000;
+
+function cacheGetJson_(baseKey) {
+  try {
+    var cache = CacheService.getScriptCache();
+    var raw = cache.get(baseKey);
+    if (!raw) return null;
+    if (raw.indexOf('__CHUNKS:') === 0) {
+      var n = parseInt(raw.substring(9), 10);
+      if (!n || n < 1) return null;
+      var keys = [];
+      for (var i = 0; i < n; i++) keys.push(baseKey + ':C' + i);
+      var map = cache.getAll(keys);
+      var joined = '';
+      for (var j = 0; j < n; j++) {
+        var part = map[keys[j]];
+        if (part === undefined || part === null) return null;
+        joined += part;
+      }
+      return JSON.parse(joined);
+    }
+    return JSON.parse(raw);
+  } catch (e) {
+    return null;
+  }
+}
+
+function cachePutJson_(baseKey, obj) {
+  try {
+    var cache = CacheService.getScriptCache();
+    var raw = JSON.stringify(obj);
+    if (raw.length <= RS_CHUNK_SIZE) {
+      cache.put(baseKey, raw, RS_CACHE_TTL);
+      return;
+    }
+    var n = Math.ceil(raw.length / RS_CHUNK_SIZE);
+    var map = {};
+    map[baseKey] = '__CHUNKS:' + n;
+    for (var i = 0; i < n; i++) {
+      map[baseKey + ':C' + i] = raw.substring(i * RS_CHUNK_SIZE, (i + 1) * RS_CHUNK_SIZE);
+    }
+    cache.putAll(map, RS_CACHE_TTL);
+  } catch (e) {
+    // Abaikan jika payload melampaui batas CacheService
+  }
+}
+
+function getCacheVersions_(kelas) {
+  try {
+    var cache = CacheService.getScriptCache();
+    var keys = ['RS_VER_META', 'RS_VER_DASH', 'RS_VER_SISWA', 'RS_VER_TP'];
+    if (kelas) keys.push('RS_VER_K' + Number(kelas));
+    var map = cache.getAll(keys);
+    return {
+      meta: map['RS_VER_META'] || '0',
+      dash: map['RS_VER_DASH'] || '0',
+      siswa: map['RS_VER_SISWA'] || '0',
+      tp: map['RS_VER_TP'] || '0',
+      cls: kelas ? (map['RS_VER_K' + Number(kelas)] || '0') : '0',
+    };
+  } catch (e) {
+    return { meta: '0', dash: '0', siswa: '0', tp: '0', cls: '0' };
+  }
+}
+
+function bumpCacheVersions_(opts) {
+  try {
+    var cache = CacheService.getScriptCache();
+    var stamp = String(Date.now()) + '_' + Math.floor(Math.random() * 1000);
+    var map = {};
+    if (opts.meta) map['RS_VER_META'] = stamp;
+    if (opts.dash) map['RS_VER_DASH'] = stamp;
+    if (opts.siswa) map['RS_VER_SISWA'] = stamp;
+    if (opts.tp) map['RS_VER_TP'] = stamp;
+    if (opts.kelas) map['RS_VER_K' + Number(opts.kelas)] = stamp;
+    if (opts.allClasses) {
+      for (var k = 1; k <= 6; k++) map['RS_VER_K' + k] = stamp;
+    }
+    if (Object.keys(map).length) {
+      cache.putAll(map, RS_CACHE_TTL);
+    }
+  } catch (e) {
+    // Abaikan kegagalan cache
+  }
+}
+
+function createIdSeqFromRows_(rows, idColIndex, prefix) {
+  var ym = Utilities.formatDate(new Date(), 'Asia/Jakarta', 'yyyyMM');
+  var head = prefix + '-' + ym + '-';
+  var maxSeq = 0;
+  for (var i = 0; i < (rows ? rows.length : 0); i++) {
+    var idStr = String(rows[i][idColIndex] || '');
+    if (idStr.indexOf(head) === 0) {
+      var part = parseInt(idStr.substring(head.length), 10);
+      if (!isNaN(part) && part > maxSeq) maxSeq = part;
+    }
+  }
+  return function () {
+    maxSeq++;
+    var next = String(maxSeq);
+    while (next.length < 3) next = '0' + next;
+    return head + next;
+  };
 }
 
 function getSheetRows_(name) {
@@ -273,9 +379,8 @@ function generateNextId_(sheet, idColIndex, prefix) {
   return head + next;
 }
 
-function getSekolahObj_() {
-  var res = getSheetRows_(SHEET_NAMES.SEKOLAH);
-  if (!res.rows.length) {
+function parseSekolahRow_(rows) {
+  if (!rows || !rows.length) {
     return {
       id: 'SCH-202607-001',
       namaSekolah: 'SDN 2 Cijemit',
@@ -296,7 +401,7 @@ function getSekolahObj_() {
       kktpDefault: 75,
     };
   }
-  var r = res.rows[0];
+  var r = rows[0];
   return {
     id: String(r[COL_SEKOLAH.ID] || ''),
     namaSekolah: String(r[COL_SEKOLAH.NAMA] || ''),
@@ -318,9 +423,20 @@ function getSekolahObj_() {
   };
 }
 
-function getMapelList_() {
-  var res = getSheetRows_(SHEET_NAMES.MAPEL);
-  return res.rows.map(function (r) {
+function getMetaCached_() {
+  var ver = getCacheVersions_().meta;
+  var cacheKey = 'RS_META_V' + ver;
+  if (_reqSheetCache.__meta && _reqSheetCache.__metaKey === cacheKey) {
+    return _reqSheetCache.__meta;
+  }
+  var cached = cacheGetJson_(cacheKey);
+  if (cached) {
+    _reqSheetCache.__meta = cached;
+    _reqSheetCache.__metaKey = cacheKey;
+    return cached;
+  }
+  var sekolah = parseSekolahRow_(getSheetRows_(SHEET_NAMES.SEKOLAH).rows);
+  var mapels = getSheetRows_(SHEET_NAMES.MAPEL).rows.map(function (r) {
     return {
       id: String(r[COL_MAPEL.ID] || ''),
       kode: String(r[COL_MAPEL.KODE] || ''),
@@ -331,6 +447,32 @@ function getMapelList_() {
       kelasBerlaku: String(r[COL_MAPEL.KELAS_BERLAKU] || 'ALL').trim() || 'ALL',
     };
   }).sort(function (a, b) { return a.urutan - b.urutan; });
+  var users = getSheetRows_(SHEET_NAMES.PENGGUNA).rows.map(function (r) {
+    return {
+      id: String(r[COL_USER.ID]),
+      roleCode: String(r[COL_USER.ROLE_CODE]),
+      namaTampilan: String(r[COL_USER.NAMA_TAMPILAN]),
+      namaGuru: String(r[COL_USER.NAMA_GURU]),
+      nipGuru: String(r[COL_USER.NIP_GURU]),
+      kelasAkses: String(r[COL_USER.KELAS_AKSES]),
+      mapelAkses: String(r[COL_USER.MAPEL_AKSES]),
+      pinHash: String(r[COL_USER.PIN_HASH]).trim(),
+      statusAktif: String(r[COL_USER.STATUS_AKTIF]),
+    };
+  });
+  var meta = { version: ver, sekolah: sekolah, mapels: mapels, users: users };
+  cachePutJson_(cacheKey, meta);
+  _reqSheetCache.__meta = meta;
+  _reqSheetCache.__metaKey = cacheKey;
+  return meta;
+}
+
+function getSekolahObj_() {
+  return getMetaCached_().sekolah;
+}
+
+function getMapelList_() {
+  return getMetaCached_().mapels;
 }
 
 function isMapelForKelas_(mapelObj, kelas) {
@@ -345,22 +487,23 @@ function getMapelForKelas_(kelas) {
 }
 
 function getPublicBootstrap_() {
-  var users = getSheetRows_(SHEET_NAMES.PENGGUNA).rows
-    .filter(function (r) { return String(r[COL_USER.STATUS_AKTIF]) === 'AKTIF'; })
-    .map(function (r) {
+  var meta = getMetaCached_();
+  var users = meta.users
+    .filter(function (u) { return u.statusAktif === 'AKTIF'; })
+    .map(function (u) {
       return {
-        id: String(r[COL_USER.ID]),
-        roleCode: String(r[COL_USER.ROLE_CODE]),
-        namaTampilan: String(r[COL_USER.NAMA_TAMPILAN]),
-        namaGuru: String(r[COL_USER.NAMA_GURU]),
-        kelasAkses: String(r[COL_USER.KELAS_AKSES]),
-        mapelAkses: String(r[COL_USER.MAPEL_AKSES]),
+        id: u.id,
+        roleCode: u.roleCode,
+        namaTampilan: u.namaTampilan,
+        namaGuru: u.namaGuru,
+        kelasAkses: u.kelasAkses,
+        mapelAkses: u.mapelAkses,
       };
     });
   return {
-    sekolah: getSekolahObj_(),
+    sekolah: meta.sekolah,
     roles: users,
-    mapel: getMapelList_(),
+    mapel: meta.mapels,
   };
 }
 
@@ -370,21 +513,21 @@ function authenticate_(auth) {
   if (!roleCode || !pin) {
     throw new Error('Sesi login tidak valid. Silakan login kembali.');
   }
-  var rows = getSheetRows_(SHEET_NAMES.PENGGUNA).rows;
-  for (var i = 0; i < rows.length; i++) {
-    var r = rows[i];
-    if (String(r[COL_USER.ROLE_CODE]) === roleCode && String(r[COL_USER.STATUS_AKTIF]) === 'AKTIF') {
-      if (String(r[COL_USER.PIN_HASH]).trim() !== pin) {
-        throw new Error('PIN salah untuk jabatan ' + String(r[COL_USER.NAMA_TAMPILAN]) + '.');
+  var users = getMetaCached_().users;
+  for (var i = 0; i < users.length; i++) {
+    var u = users[i];
+    if (u.roleCode === roleCode && u.statusAktif === 'AKTIF') {
+      if (u.pinHash !== pin) {
+        throw new Error('PIN salah untuk jabatan ' + u.namaTampilan + '.');
       }
       return {
-        id: String(r[COL_USER.ID]),
-        roleCode: String(r[COL_USER.ROLE_CODE]),
-        namaTampilan: String(r[COL_USER.NAMA_TAMPILAN]),
-        namaGuru: String(r[COL_USER.NAMA_GURU]),
-        nipGuru: String(r[COL_USER.NIP_GURU]),
-        kelasAkses: String(r[COL_USER.KELAS_AKSES]),
-        mapelAkses: String(r[COL_USER.MAPEL_AKSES]),
+        id: u.id,
+        roleCode: u.roleCode,
+        namaTampilan: u.namaTampilan,
+        namaGuru: u.namaGuru,
+        nipGuru: u.nipGuru,
+        kelasAkses: u.kelasAkses,
+        mapelAkses: u.mapelAkses,
       };
     }
   }
@@ -393,10 +536,11 @@ function authenticate_(auth) {
 
 function handleLogin_(payload) {
   var user = authenticate_({ roleCode: payload.roleCode, pin: payload.pin });
+  var meta = getMetaCached_();
   return {
     user: user,
-    sekolah: getSekolahObj_(),
-    mapel: getMapelList_(),
+    sekolah: meta.sekolah,
+    mapel: meta.mapels,
   };
 }
 
@@ -432,12 +576,11 @@ function checkWritePermission_(user, kelas, mapelCode) {
   return { canEdit: true, reason: '' };
 }
 
-function handleGetDashboard_(user, payload) {
-  var sekolah = getSekolahObj_();
-  var semester = Number((payload && payload.semester) || sekolah.semesterAktif || 1);
-  var tahun = String((payload && payload.tahunPelajaran) || sekolah.tahunPelajaran);
-  var targetKelas = user.kelasAkses !== 'ALL' ? Number(user.kelasAkses) : Number((payload && payload.kelas) || 2);
-  var mapelList = getMapelForKelas_(targetKelas);
+function getDashboardAggCached_(tahun, semester) {
+  var ver = getCacheVersions_();
+  var cacheKey = 'RS_DASH_' + tahun + '_S' + semester + '_V' + ver.dash + '_' + ver.meta;
+  var cached = cacheGetJson_(cacheKey);
+  if (cached) return cached;
 
   var siswaRows = getSheetRows_(SHEET_NAMES.SISWA).rows.filter(function (r) {
     return String(r[COL_SISWA.STATUS_AKTIF]) === 'AKTIF';
@@ -449,57 +592,41 @@ function handleGetDashboard_(user, payload) {
     return String(r[COL_SUMATIF.TAHUN]) === tahun && Number(r[COL_SUMATIF.SEMESTER]) === semester;
   });
 
-  var siswaKelas = siswaRows.filter(function (r) {
-    return user.roleCode === 'GURU_PAI' || user.roleCode === 'GURU_PJOK' || user.roleCode === 'ADMIN'
-      ? true
-      : Number(r[COL_SISWA.KELAS]) === targetKelas;
+  var studentByClass = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0 };
+  siswaRows.forEach(function (r) {
+    var k = Number(r[COL_SISWA.KELAS]);
+    studentByClass[k] = (studentByClass[k] || 0) + 1;
   });
 
-  var tpKelas = tpRows.filter(function (r) {
-    if (user.roleCode === 'GURU_PAI') return String(r[COL_TP.KODE_MAPEL]) === 'PAI';
-    if (user.roleCode === 'GURU_PJOK') return String(r[COL_TP.KODE_MAPEL]) === 'PJOK';
-    if (user.roleCode === 'ADMIN') return true;
-    return Number(r[COL_TP.KELAS]) === targetKelas;
+  var tpTotalAll = tpRows.length;
+  var tpByClass = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0 };
+  var tpByMapel = {};
+  var tpByClassMapel = {};
+  tpRows.forEach(function (r) {
+    var k = Number(r[COL_TP.KELAS]);
+    var mpl = String(r[COL_TP.KODE_MAPEL]);
+    tpByClass[k] = (tpByClass[k] || 0) + 1;
+    tpByMapel[mpl] = (tpByMapel[mpl] || 0) + 1;
+    var key = k + '|' + mpl;
+    tpByClassMapel[key] = (tpByClassMapel[key] || 0) + 1;
   });
 
-  var classStudentCount = siswaRows.filter(function (r) { return Number(r[COL_SISWA.KELAS]) === targetKelas; }).length;
-
-  var mapelSummary = mapelList.map(function (m) {
-    var filled = sumatifRows.filter(function (r) {
-      return Number(r[COL_SUMATIF.KELAS]) === targetKelas && String(r[COL_SUMATIF.KODE_MAPEL]) === m.kode && r[COL_SUMATIF.NILAI_RAPORT] !== '';
-    }).length;
-    var tpCount = tpRows.filter(function (r) {
-      return Number(r[COL_TP.KELAS]) === targetKelas && String(r[COL_TP.KODE_MAPEL]) === m.kode;
-    }).length;
-    return {
-      kode: m.kode,
-      nama: m.nama,
-      pemilikRole: m.pemilikRole,
-      tpCount: tpCount,
-      filledCount: filled,
-      totalSiswa: classStudentCount,
-    };
+  var filledByClassMapel = {};
+  sumatifRows.forEach(function (r) {
+    if (r[COL_SUMATIF.NILAI_RAPORT] === '') return;
+    var key = Number(r[COL_SUMATIF.KELAS]) + '|' + String(r[COL_SUMATIF.KODE_MAPEL]);
+    filledByClassMapel[key] = (filledByClassMapel[key] || 0) + 1;
   });
 
-  // Persentase kelengkapan mapel & status sinkronisasi PAI/PJOK untuk kelas I-VI
   var syncClasses = [1, 2, 3, 4, 5, 6].map(function (kls) {
-    var totalKls = siswaRows.filter(function (r) { return Number(r[COL_SISWA.KELAS]) === kls; }).length;
+    var totalKls = studentByClass[kls] || 0;
     var klsMapels = getMapelForKelas_(kls);
-    var klsMapelSet = {};
-    klsMapels.forEach(function (m) { klsMapelSet[m.kode] = true; });
-    var filledSlot = sumatifRows.filter(function (r) {
-      return Number(r[COL_SUMATIF.KELAS]) === kls
-        && klsMapelSet[String(r[COL_SUMATIF.KODE_MAPEL])]
-        && r[COL_SUMATIF.NILAI_RAPORT] !== '';
-    }).length;
+    var filledSlot = 0;
+    klsMapels.forEach(function (m) {
+      filledSlot += filledByClassMapel[kls + '|' + m.kode] || 0;
+    });
     var totalSlot = totalKls * klsMapels.length;
     var percentAll = totalSlot > 0 ? Math.round((filledSlot / totalSlot) * 100) : 0;
-    var paiDone = sumatifRows.filter(function (r) {
-      return Number(r[COL_SUMATIF.KELAS]) === kls && String(r[COL_SUMATIF.KODE_MAPEL]) === 'PAI' && r[COL_SUMATIF.NILAI_RAPORT] !== '';
-    }).length;
-    var pjokDone = sumatifRows.filter(function (r) {
-      return Number(r[COL_SUMATIF.KELAS]) === kls && String(r[COL_SUMATIF.KODE_MAPEL]) === 'PJOK' && r[COL_SUMATIF.NILAI_RAPORT] !== '';
-    }).length;
     return {
       kelas: kls,
       totalSiswa: totalKls,
@@ -507,8 +634,52 @@ function handleGetDashboard_(user, payload) {
       filledSlot: filledSlot,
       totalSlot: totalSlot,
       percentAll: percentAll,
-      paiDone: paiDone,
-      pjokDone: pjokDone,
+      paiDone: filledByClassMapel[kls + '|PAI'] || 0,
+      pjokDone: filledByClassMapel[kls + '|PJOK'] || 0,
+    };
+  });
+
+  var agg = {
+    totalSiswaAll: siswaRows.length,
+    studentByClass: studentByClass,
+    tpTotalAll: tpTotalAll,
+    tpByClass: tpByClass,
+    tpByMapel: tpByMapel,
+    tpByClassMapel: tpByClassMapel,
+    filledByClassMapel: filledByClassMapel,
+    syncClasses: syncClasses,
+  };
+  cachePutJson_(cacheKey, agg);
+  return agg;
+}
+
+function handleGetDashboard_(user, payload) {
+  var sekolah = getSekolahObj_();
+  var semester = Number((payload && payload.semester) || sekolah.semesterAktif || 1);
+  var tahun = String((payload && payload.tahunPelajaran) || sekolah.tahunPelajaran);
+  var targetKelas = user.kelasAkses !== 'ALL' ? Number(user.kelasAkses) : Number((payload && payload.kelas) || 2);
+  var mapelList = getMapelForKelas_(targetKelas);
+  var agg = getDashboardAggCached_(tahun, semester);
+
+  var totalSiswaScope = (user.roleCode === 'GURU_PAI' || user.roleCode === 'GURU_PJOK' || user.roleCode === 'ADMIN')
+    ? agg.totalSiswaAll
+    : (agg.studentByClass[targetKelas] || 0);
+
+  var totalTPScope = agg.tpByClass[targetKelas] || 0;
+  if (user.roleCode === 'GURU_PAI') totalTPScope = agg.tpByMapel['PAI'] || 0;
+  else if (user.roleCode === 'GURU_PJOK') totalTPScope = agg.tpByMapel['PJOK'] || 0;
+  else if (user.roleCode === 'ADMIN') totalTPScope = agg.tpTotalAll;
+
+  var classStudentCount = agg.studentByClass[targetKelas] || 0;
+  var mapelSummary = mapelList.map(function (m) {
+    var key = targetKelas + '|' + m.kode;
+    return {
+      kode: m.kode,
+      nama: m.nama,
+      pemilikRole: m.pemilikRole,
+      tpCount: agg.tpByClassMapel[key] || 0,
+      filledCount: agg.filledByClassMapel[key] || 0,
+      totalSiswa: classStudentCount,
     };
   });
 
@@ -517,53 +688,70 @@ function handleGetDashboard_(user, payload) {
     semester: semester,
     tahunPelajaran: tahun,
     activeKelas: targetKelas,
-    totalSiswaScope: siswaKelas.length,
-    totalTPScope: tpKelas.length,
+    totalSiswaScope: totalSiswaScope,
+    totalTPScope: totalTPScope,
     mapelSummary: mapelSummary,
-    syncClasses: syncClasses,
+    syncClasses: agg.syncClasses,
   };
 }
 
-function getActiveStudentsPaged_(kelas, search, limit, offset) {
-  var q = String(search || '').trim().toLowerCase();
-  var all = getSheetRows_(SHEET_NAMES.SISWA).rows
-    .filter(function (r) {
-      if (String(r[COL_SISWA.STATUS_AKTIF]) !== 'AKTIF') return false;
-      if (kelas && Number(r[COL_SISWA.KELAS]) !== Number(kelas)) return false;
-      if (!q) return true;
-      var hay = (String(r[COL_SISWA.NAMA]) + ' ' + String(r[COL_SISWA.NISN]) + ' ' + String(r[COL_SISWA.NIPD])).toLowerCase();
-      return hay.indexOf(q) !== -1;
-    })
-    .map(function (r) {
-      return {
-        id: String(r[COL_SISWA.ID]),
-        kelas: Number(r[COL_SISWA.KELAS]),
-        nipd: String(r[COL_SISWA.NIPD] || ''),
-        nisn: String(r[COL_SISWA.NISN] || ''),
-        nama: String(r[COL_SISWA.NAMA] || ''),
-        jk: String(r[COL_SISWA.JK] || 'L'),
-        tempatLahir: String(r[COL_SISWA.TEMPAT_LAHIR] || ''),
-        tanggalLahir: formatDateStr_(r[COL_SISWA.TANGGAL_LAHIR]),
-        agama: String(r[COL_SISWA.AGAMA] || ''),
-        sekolahSebelumnya: String(r[COL_SISWA.SEKOLAH_SEBELUMNYA] || ''),
-        alamat: String(r[COL_SISWA.ALAMAT] || ''),
-        namaAyah: String(r[COL_SISWA.NAMA_AYAH] || ''),
-        namaIbu: String(r[COL_SISWA.NAMA_IBU] || ''),
-        pekerjaanAyah: String(r[COL_SISWA.PEKERJAAN_AYAH] || ''),
-        pekerjaanIbu: String(r[COL_SISWA.PEKERJAAN_IBU] || ''),
-      };
-    })
-    .sort(function (a, b) { return a.nama.localeCompare(b.nama); });
+function mapStudentRow_(r) {
+  return {
+    id: String(r[COL_SISWA.ID]),
+    kelas: Number(r[COL_SISWA.KELAS]),
+    nipd: String(r[COL_SISWA.NIPD] || ''),
+    nisn: String(r[COL_SISWA.NISN] || ''),
+    nama: String(r[COL_SISWA.NAMA] || ''),
+    jk: String(r[COL_SISWA.JK] || 'L'),
+    tempatLahir: String(r[COL_SISWA.TEMPAT_LAHIR] || ''),
+    tanggalLahir: formatDateStr_(r[COL_SISWA.TANGGAL_LAHIR]),
+    agama: String(r[COL_SISWA.AGAMA] || ''),
+    sekolahSebelumnya: String(r[COL_SISWA.SEKOLAH_SEBELUMNYA] || ''),
+    alamat: String(r[COL_SISWA.ALAMAT] || ''),
+    namaAyah: String(r[COL_SISWA.NAMA_AYAH] || ''),
+    namaIbu: String(r[COL_SISWA.NAMA_IBU] || ''),
+    pekerjaanAyah: String(r[COL_SISWA.PEKERJAAN_AYAH] || ''),
+    pekerjaanIbu: String(r[COL_SISWA.PEKERJAAN_IBU] || ''),
+  };
+}
 
-  var total = all.length;
+function filterStudentsPagedFromList_(list, search, limit, offset) {
+  var q = String(search || '').trim().toLowerCase();
+  var filtered = !q ? list : list.filter(function (st) {
+    var hay = (st.nama + ' ' + st.nisn + ' ' + st.nipd).toLowerCase();
+    return hay.indexOf(q) !== -1;
+  });
+  var total = filtered.length;
   var lim = Math.max(1, Math.min(200, Number(limit || 50)));
   var off = Math.max(0, Number(offset || 0));
   return {
-    items: all.slice(off, off + lim),
+    items: filtered.slice(off, off + lim),
     total: total,
     limit: lim,
     offset: off,
   };
+}
+
+function getAllStudentsCached_() {
+  var ver = getCacheVersions_().siswa;
+  var cacheKey = 'RS_SISWA_ALL_V' + ver;
+  var cached = cacheGetJson_(cacheKey);
+  if (cached) return cached;
+  var list = getSheetRows_(SHEET_NAMES.SISWA).rows
+    .filter(function (r) { return String(r[COL_SISWA.STATUS_AKTIF]) === 'AKTIF'; })
+    .map(mapStudentRow_)
+    .sort(function (a, b) {
+      if (a.kelas !== b.kelas) return a.kelas - b.kelas;
+      return a.nama.localeCompare(b.nama);
+    });
+  cachePutJson_(cacheKey, list);
+  return list;
+}
+
+function getActiveStudentsPaged_(kelas, search, limit, offset) {
+  var all = getAllStudentsCached_();
+  var scoped = kelas ? all.filter(function (st) { return st.kelas === Number(kelas); }) : all;
+  return filterStudentsPagedFromList_(scoped, search, limit, offset);
 }
 
 function formatDateStr_(v) {
@@ -590,14 +778,13 @@ function formatDateStr_(v) {
   return s.slice(0, 10);
 }
 
-function getActiveTPs_(kelas, mapel, semester) {
-  return getSheetRows_(SHEET_NAMES.TP).rows
-    .filter(function (r) {
-      return String(r[COL_TP.STATUS_AKTIF]) === 'AKTIF'
-        && Number(r[COL_TP.KELAS]) === Number(kelas)
-        && String(r[COL_TP.KODE_MAPEL]) === String(mapel)
-        && Number(r[COL_TP.SEMESTER]) === Number(semester);
-    })
+function getAllTPCached_() {
+  var ver = getCacheVersions_().tp;
+  var cacheKey = 'RS_TP_ALL_V' + ver;
+  var cached = cacheGetJson_(cacheKey);
+  if (cached) return cached;
+  var list = getSheetRows_(SHEET_NAMES.TP).rows
+    .filter(function (r) { return String(r[COL_TP.STATUS_AKTIF]) === 'AKTIF'; })
     .map(function (r) {
       return {
         id: String(r[COL_TP.ID]),
@@ -611,6 +798,223 @@ function getActiveTPs_(kelas, mapel, semester) {
       };
     })
     .sort(function (a, b) { return a.urutan - b.urutan; });
+  cachePutJson_(cacheKey, list);
+  return list;
+}
+
+function getActiveTPs_(kelas, mapel, semester) {
+  return getAllTPCached_().filter(function (t) {
+    return t.kelas === Number(kelas) && t.kodeMapel === String(mapel) && t.semester === Number(semester);
+  });
+}
+
+function computeHasilForStudents_(students, tps, harianMap, rawHasilMap) {
+  var out = {};
+  if (rawHasilMap) {
+    Object.keys(rawHasilMap).forEach(function (k) {
+      out[k] = rawHasilMap[k];
+    });
+  }
+  students.forEach(function (st) {
+    var stScores = {};
+    tps.forEach(function (tp) {
+      var key = st.id + '|' + tp.id;
+      if (harianMap && harianMap[key] !== undefined && harianMap[key] !== '') {
+        stScores[tp.id] = harianMap[key];
+      }
+    });
+    var autoMap = computeAutoTPStatusMap_(stScores);
+    tps.forEach(function (tp) {
+      var key = st.id + '|' + tp.id;
+      if ((!out[key] || !out[key].isManual) && autoMap[tp.id]) {
+        out[key] = { status: autoMap[tp.id], isManual: false };
+      }
+    });
+  });
+  return out;
+}
+
+/**
+ * Mengindeks & menyimpan potongan data ringkas per kelas (1..6) di CacheService,
+ * sehingga recall antar-mapel & antar-menu tidak membaca ulang ribuan baris Spreadsheet.
+ */
+function getClassSnapshot_(kelas, tahun, semester) {
+  var k = Number(kelas);
+  var sem = Number(semester);
+  var thn = String(tahun);
+  var ver = getCacheVersions_(k);
+  var cacheKey = 'RS_CLS_K' + k + '_' + thn + '_S' + sem + '_V' + ver.cls + '_' + ver.meta;
+  if (_reqSheetCache[cacheKey]) return _reqSheetCache[cacheKey];
+
+  var cached = cacheGetJson_(cacheKey);
+  if (cached) {
+    _reqSheetCache[cacheKey] = cached;
+    return cached;
+  }
+
+  var meta = getMetaCached_();
+  var guruKelas = { namaGuru: '', nipGuru: '' };
+  meta.users.forEach(function (u) {
+    if (!guruKelas.namaGuru && u.statusAktif === 'AKTIF'
+      && (u.roleCode === 'GURU_KELAS_' + k || String(u.kelasAkses) === String(k))) {
+      guruKelas = { namaGuru: u.namaGuru || '', nipGuru: u.nipGuru || '' };
+    }
+  });
+
+  var students = getSheetRows_(SHEET_NAMES.SISWA).rows
+    .filter(function (r) {
+      return String(r[COL_SISWA.STATUS_AKTIF]) === 'AKTIF' && Number(r[COL_SISWA.KELAS]) === k;
+    })
+    .map(mapStudentRow_)
+    .sort(function (a, b) { return a.nama.localeCompare(b.nama); });
+
+  var tpsByMapel = {};
+  getSheetRows_(SHEET_NAMES.TP).rows.forEach(function (r) {
+    if (String(r[COL_TP.STATUS_AKTIF]) === 'AKTIF' && Number(r[COL_TP.KELAS]) === k && Number(r[COL_TP.SEMESTER]) === sem) {
+      var mpl = String(r[COL_TP.KODE_MAPEL]);
+      if (!tpsByMapel[mpl]) tpsByMapel[mpl] = [];
+      tpsByMapel[mpl].push({
+        id: String(r[COL_TP.ID]),
+        kelas: k,
+        kodeMapel: mpl,
+        semester: sem,
+        kodeTP: String(r[COL_TP.KODE_TP]),
+        lingkupMateri: String(r[COL_TP.LINGKUP_MATERI] || ''),
+        deskripsi: String(r[COL_TP.DESKRIPSI] || ''),
+        urutan: Number(r[COL_TP.URUTAN] || 1),
+      });
+    }
+  });
+  Object.keys(tpsByMapel).forEach(function (mpl) {
+    tpsByMapel[mpl].sort(function (a, b) { return a.urutan - b.urutan; });
+  });
+
+  var harianByMapel = {};
+  getSheetRows_(SHEET_NAMES.NILAI_HARIAN).rows.forEach(function (r) {
+    if (String(r[COL_HARIAN.TAHUN]) === thn && Number(r[COL_HARIAN.SEMESTER]) === sem && Number(r[COL_HARIAN.KELAS]) === k) {
+      var mpl = String(r[COL_HARIAN.KODE_MAPEL]);
+      if (!harianByMapel[mpl]) harianByMapel[mpl] = {};
+      harianByMapel[mpl][String(r[COL_HARIAN.ID_SISWA]) + '|' + String(r[COL_HARIAN.ID_TP])] = r[COL_HARIAN.SKOR];
+    }
+  });
+
+  var sumatifByMapel = {};
+  getSheetRows_(SHEET_NAMES.NILAI_SUMATIF).rows.forEach(function (r) {
+    if (String(r[COL_SUMATIF.TAHUN]) === thn && Number(r[COL_SUMATIF.SEMESTER]) === sem && Number(r[COL_SUMATIF.KELAS]) === k) {
+      var mpl = String(r[COL_SUMATIF.KODE_MAPEL]);
+      if (!sumatifByMapel[mpl]) sumatifByMapel[mpl] = {};
+      sumatifByMapel[mpl][String(r[COL_SUMATIF.ID_SISWA])] = {
+        rataHarian: r[COL_SUMATIF.RATA_HARIAN],
+        sts: r[COL_SUMATIF.STS],
+        sas: r[COL_SUMATIF.SAS],
+        nilaiRaport: r[COL_SUMATIF.NILAI_RAPORT],
+      };
+    }
+  });
+
+  var hasilByMapel = {};
+  getSheetRows_(SHEET_NAMES.HASIL_TP).rows.forEach(function (r) {
+    if (String(r[COL_HASIL.TAHUN]) === thn && Number(r[COL_HASIL.SEMESTER]) === sem && Number(r[COL_HASIL.KELAS]) === k) {
+      var mpl = String(r[COL_HASIL.KODE_MAPEL]);
+      if (!hasilByMapel[mpl]) hasilByMapel[mpl] = {};
+      hasilByMapel[mpl][String(r[COL_HASIL.ID_SISWA]) + '|' + String(r[COL_HASIL.ID_TP])] = {
+        status: String(r[COL_HASIL.STATUS] || ''),
+        isManual: String(r[COL_HASIL.IS_MANUAL]).toUpperCase() === 'TRUE' || r[COL_HASIL.IS_MANUAL] === true,
+      };
+    }
+  });
+
+  var kehadiranMap = {};
+  getSheetRows_(SHEET_NAMES.KEHADIRAN).rows.forEach(function (r) {
+    if (String(r[COL_KEHADIRAN.TAHUN]) === thn && Number(r[COL_KEHADIRAN.SEMESTER]) === sem && Number(r[COL_KEHADIRAN.KELAS]) === k) {
+      kehadiranMap[String(r[COL_KEHADIRAN.ID_SISWA])] = {
+        sakit: Number(r[COL_KEHADIRAN.SAKIT] || 0),
+        ijin: Number(r[COL_KEHADIRAN.IJIN] || 0),
+        tanpaKeterangan: Number(r[COL_KEHADIRAN.TANPA_KETERANGAN] || 0),
+      };
+    }
+  });
+
+  var snap = {
+    version: ver.cls + '_' + ver.meta,
+    kelas: k,
+    tahun: thn,
+    semester: sem,
+    guruKelas: guruKelas,
+    students: students,
+    tpsByMapel: tpsByMapel,
+    harianByMapel: harianByMapel,
+    sumatifByMapel: sumatifByMapel,
+    hasilByMapel: hasilByMapel,
+    kehadiranMap: kehadiranMap,
+  };
+  cachePutJson_(cacheKey, snap);
+  _reqSheetCache[cacheKey] = snap;
+  return snap;
+}
+
+function handleGetClassBundle_(user, payload) {
+  var sekolah = getSekolahObj_();
+  var reqKelas = (payload && payload.kelas) ? Number(payload.kelas) : (user.kelasAkses !== 'ALL' ? Number(user.kelasAkses) : 2);
+  if (user.kelasAkses !== 'ALL' && Number(user.kelasAkses) !== reqKelas) {
+    throw new Error('Akses ditolak untuk Kelas ' + reqKelas);
+  }
+  var semester = Number((payload && payload.semester) || sekolah.semesterAktif || 1);
+  var tahun = String((payload && payload.tahunPelajaran) || sekolah.tahunPelajaran);
+  var snap = getClassSnapshot_(reqKelas, tahun, semester);
+
+  var allClassMapels = getMapelForKelas_(reqKelas);
+  var scopedMapels = allClassMapels.filter(function (m) {
+    if (user.roleCode === 'GURU_PAI') return m.kode === 'PAI';
+    if (user.roleCode === 'GURU_PJOK') return m.kode === 'PJOK';
+    return true;
+  });
+
+  var tpsByMapel = {};
+  var harianByMapel = {};
+  var sumatifByMapel = {};
+  var hasilByMapel = {};
+  var permissionsByMapel = {};
+
+  scopedMapels.forEach(function (m) {
+    var tps = snap.tpsByMapel[m.kode] || [];
+    var harian = snap.harianByMapel[m.kode] || {};
+    tpsByMapel[m.kode] = tps;
+    harianByMapel[m.kode] = harian;
+    sumatifByMapel[m.kode] = snap.sumatifByMapel[m.kode] || {};
+    hasilByMapel[m.kode] = computeHasilForStudents_(snap.students, tps, harian, snap.hasilByMapel[m.kode]);
+    permissionsByMapel[m.kode] = checkWritePermission_(user, reqKelas, m.kode);
+  });
+
+  var scoresLeger = {};
+  if (user.roleCode !== 'GURU_PAI' && user.roleCode !== 'GURU_PJOK') {
+    allClassMapels.forEach(function (m) {
+      var sMap = snap.sumatifByMapel[m.kode] || {};
+      Object.keys(sMap).forEach(function (sid) {
+        scoresLeger[sid + '|' + m.kode] = sMap[sid].nilaiRaport;
+      });
+    });
+  }
+
+  return {
+    version: snap.version,
+    sekolah: sekolah,
+    guruKelas: snap.guruKelas,
+    kelas: reqKelas,
+    semester: semester,
+    tahunPelajaran: tahun,
+    kktp: sekolah.kktpDefault,
+    allClassMapels: allClassMapels,
+    mapels: scopedMapels,
+    students: snap.students,
+    tpsByMapel: tpsByMapel,
+    harianByMapel: harianByMapel,
+    sumatifByMapel: sumatifByMapel,
+    hasilByMapel: hasilByMapel,
+    permissionsByMapel: permissionsByMapel,
+    scoresLeger: scoresLeger,
+    kehadiranMap: (user.roleCode === 'GURU_PAI' || user.roleCode === 'GURU_PJOK') ? {} : snap.kehadiranMap,
+  };
 }
 
 function handleGetGradeMatrix_(user, payload) {
@@ -620,35 +1024,12 @@ function handleGetGradeMatrix_(user, payload) {
   var tahun = String(payload.tahunPelajaran || sekolah.tahunPelajaran);
   var perm = checkWritePermission_(user, scope.kelas, scope.mapel);
 
-  var paged = getActiveStudentsPaged_(scope.kelas, payload.search, payload.limit || 50, payload.offset || 0);
-  var tps = getActiveTPs_(scope.kelas, scope.mapel, semester);
-
-  var harianMap = {};
-  getSheetRows_(SHEET_NAMES.NILAI_HARIAN).rows.forEach(function (r) {
-    if (String(r[COL_HARIAN.TAHUN]) === tahun
-      && Number(r[COL_HARIAN.SEMESTER]) === semester
-      && Number(r[COL_HARIAN.KELAS]) === scope.kelas
-      && String(r[COL_HARIAN.KODE_MAPEL]) === scope.mapel) {
-      harianMap[String(r[COL_HARIAN.ID_SISWA]) + '|' + String(r[COL_HARIAN.ID_TP])] = r[COL_HARIAN.SKOR];
-    }
-  });
-
-  var sumatifMap = {};
-  getSheetRows_(SHEET_NAMES.NILAI_SUMATIF).rows.forEach(function (r) {
-    if (String(r[COL_SUMATIF.TAHUN]) === tahun
-      && Number(r[COL_SUMATIF.SEMESTER]) === semester
-      && Number(r[COL_SUMATIF.KELAS]) === scope.kelas
-      && String(r[COL_SUMATIF.KODE_MAPEL]) === scope.mapel) {
-      sumatifMap[String(r[COL_SUMATIF.ID_SISWA])] = {
-        rataHarian: r[COL_SUMATIF.RATA_HARIAN],
-        sts: r[COL_SUMATIF.STS],
-        sas: r[COL_SUMATIF.SAS],
-        nilaiRaport: r[COL_SUMATIF.NILAI_RAPORT],
-      };
-    }
-  });
+  var snap = getClassSnapshot_(scope.kelas, tahun, semester);
+  var paged = filterStudentsPagedFromList_(snap.students, payload.search, payload.limit || 50, payload.offset || 0);
+  var tps = snap.tpsByMapel[scope.mapel] || [];
 
   return {
+    version: snap.version,
     kelas: scope.kelas,
     mapel: scope.mapel,
     semester: semester,
@@ -661,8 +1042,8 @@ function handleGetGradeMatrix_(user, payload) {
     limit: paged.limit,
     offset: paged.offset,
     tps: tps,
-    harianMap: harianMap,
-    sumatifMap: sumatifMap,
+    harianMap: snap.harianByMapel[scope.mapel] || {},
+    sumatifMap: snap.sumatifByMapel[scope.mapel] || {},
   };
 }
 
@@ -694,12 +1075,15 @@ function handleSaveNilaiBatch_(user, payload) {
     var activeTPs = getActiveTPs_(scope.kelas, scope.mapel, semester);
     var nowIso = new Date().toISOString();
 
-    var nextNHId = createIdSeq_(sHarian, COL_HARIAN.ID, 'NH');
-    var nextSumId = createIdSeq_(sSumatif, COL_SUMATIF.ID, 'SUM');
-    var nextHslId = createIdSeq_(sHasil, COL_HASIL.ID, 'HSL');
+    var hRows = getSheetRows_(SHEET_NAMES.NILAI_HARIAN).rows;
+    var sRows = getSheetRows_(SHEET_NAMES.NILAI_SUMATIF).rows;
+    var hsRows = getSheetRows_(SHEET_NAMES.HASIL_TP).rows;
+
+    var nextNHId = createIdSeqFromRows_(hRows, COL_HARIAN.ID, 'NH');
+    var nextSumId = createIdSeqFromRows_(sRows, COL_SUMATIF.ID, 'SUM');
+    var nextHslId = createIdSeqFromRows_(hsRows, COL_HASIL.ID, 'HSL');
 
     var harianIndex = {};
-    var hRows = getSheetRows_(SHEET_NAMES.NILAI_HARIAN).rows;
     for (var i = 0; i < hRows.length; i++) {
       var hr = hRows[i];
       if (String(hr[COL_HARIAN.TAHUN]) === tahun && Number(hr[COL_HARIAN.SEMESTER]) === semester
@@ -709,7 +1093,6 @@ function handleSaveNilaiBatch_(user, payload) {
     }
 
     var sumatifIndex = {};
-    var sRows = getSheetRows_(SHEET_NAMES.NILAI_SUMATIF).rows;
     for (var j = 0; j < sRows.length; j++) {
       var sr = sRows[j];
       if (String(sr[COL_SUMATIF.TAHUN]) === tahun && Number(sr[COL_SUMATIF.SEMESTER]) === semester
@@ -719,7 +1102,6 @@ function handleSaveNilaiBatch_(user, payload) {
     }
 
     var hasilIndex = {};
-    var hsRows = getSheetRows_(SHEET_NAMES.HASIL_TP).rows;
     for (var k = 0; k < hsRows.length; k++) {
       var hsr = hsRows[k];
       if (String(hsr[COL_HASIL.TAHUN]) === tahun && Number(hsr[COL_HASIL.SEMESTER]) === semester
@@ -808,6 +1190,7 @@ function handleSaveNilaiBatch_(user, payload) {
     appendRowsBatch_(sHasil, hslInserts);
     applyRowUpdates_(sSumatif, COL_SUMATIF.RATA_HARIAN + 1, sumUpdates);
     appendRowsBatch_(sSumatif, sumInserts);
+    bumpCacheVersions_({ kelas: scope.kelas, dash: true });
 
     return { saved: savedCount, message: 'Tersinkron ' + savedCount + ' siswa.' };
   } finally {
@@ -849,71 +1232,22 @@ function handleGetHasilMatrix_(user, payload) {
   var mapels = getMapelList_();
   var mapelInfo = mapels.filter(function (m) { return m.kode === scope.mapel; })[0] || { kode: scope.mapel, nama: scope.mapel, pemilikRole: 'GURU_KELAS' };
 
-  var paged = getActiveStudentsPaged_(scope.kelas, payload.search, payload.limit || 60, payload.offset || 0);
-  var tps = getActiveTPs_(scope.kelas, scope.mapel, semester);
-  var kktp = sekolah.kktpDefault || 75;
-
-  var harianMap = {};
-  getSheetRows_(SHEET_NAMES.NILAI_HARIAN).rows.forEach(function (r) {
-    if (String(r[COL_HARIAN.TAHUN]) === tahun && Number(r[COL_HARIAN.SEMESTER]) === semester
-      && Number(r[COL_HARIAN.KELAS]) === scope.kelas && String(r[COL_HARIAN.KODE_MAPEL]) === scope.mapel) {
-      harianMap[String(r[COL_HARIAN.ID_SISWA]) + '|' + String(r[COL_HARIAN.ID_TP])] = r[COL_HARIAN.SKOR];
-    }
-  });
-
-  var sumatifMap = {};
-  getSheetRows_(SHEET_NAMES.NILAI_SUMATIF).rows.forEach(function (r) {
-    if (String(r[COL_SUMATIF.TAHUN]) === tahun && Number(r[COL_SUMATIF.SEMESTER]) === semester
-      && Number(r[COL_SUMATIF.KELAS]) === scope.kelas && String(r[COL_SUMATIF.KODE_MAPEL]) === scope.mapel) {
-      sumatifMap[String(r[COL_SUMATIF.ID_SISWA])] = {
-        rataHarian: r[COL_SUMATIF.RATA_HARIAN],
-        sts: r[COL_SUMATIF.STS],
-        sas: r[COL_SUMATIF.SAS],
-        nilaiRaport: r[COL_SUMATIF.NILAI_RAPORT],
-      };
-    }
-  });
-
-  var hasilMap = {};
-  getSheetRows_(SHEET_NAMES.HASIL_TP).rows.forEach(function (r) {
-    if (String(r[COL_HASIL.TAHUN]) === tahun && Number(r[COL_HASIL.SEMESTER]) === semester
-      && Number(r[COL_HASIL.KELAS]) === scope.kelas && String(r[COL_HASIL.KODE_MAPEL]) === scope.mapel) {
-      hasilMap[String(r[COL_HASIL.ID_SISWA]) + '|' + String(r[COL_HASIL.ID_TP])] = {
-        status: String(r[COL_HASIL.STATUS] || ''),
-        isManual: String(r[COL_HASIL.IS_MANUAL]).toUpperCase() === 'TRUE' || r[COL_HASIL.IS_MANUAL] === true,
-      };
-    }
-  });
-
-  // Hitung otomatis dari nilai harian (nilai terendah = R, sisanya = T) untuk sel yang belum di-override manual
-  paged.items.forEach(function (st) {
-    var stScores = {};
-    tps.forEach(function (tp) {
-      var key = st.id + '|' + tp.id;
-      if (harianMap[key] !== undefined && harianMap[key] !== '') {
-        stScores[tp.id] = harianMap[key];
-      }
-    });
-    var autoMap = computeAutoTPStatusMap_(stScores);
-    tps.forEach(function (tp) {
-      var key = st.id + '|' + tp.id;
-      if ((!hasilMap[key] || !hasilMap[key].isManual) && autoMap[tp.id]) {
-        hasilMap[key] = {
-          status: autoMap[tp.id],
-          isManual: false,
-        };
-      }
-    });
-  });
+  var snap = getClassSnapshot_(scope.kelas, tahun, semester);
+  var paged = filterStudentsPagedFromList_(snap.students, payload.search, payload.limit || 60, payload.offset || 0);
+  var tps = snap.tpsByMapel[scope.mapel] || [];
+  var harianMap = snap.harianByMapel[scope.mapel] || {};
+  var sumatifMap = snap.sumatifByMapel[scope.mapel] || {};
+  var hasilMap = computeHasilForStudents_(paged.items, tps, harianMap, snap.hasilByMapel[scope.mapel]);
 
   return {
+    version: snap.version,
     kelas: scope.kelas,
     mapel: scope.mapel,
     mapelNama: mapelInfo.nama,
     pemilikRole: mapelInfo.pemilikRole,
     semester: semester,
     tahunPelajaran: tahun,
-    kktp: kktp,
+    kktp: sekolah.kktpDefault || 75,
     sekolah: sekolah,
     canEdit: perm.canEdit,
     lockReason: perm.reason,
@@ -941,13 +1275,14 @@ function handleSaveHasilBatch_(user, payload) {
   lock.waitLock(15000);
   try {
     invalidateReqCache_(SHEET_NAMES.HASIL_TP);
+    invalidateReqCache_(SHEET_NAMES.NILAI_HARIAN);
     var ss = SpreadsheetApp.getActiveSpreadsheet();
     var sHasil = ss.getSheetByName(SHEET_NAMES.HASIL_TP);
     var nowIso = new Date().toISOString();
-    var nextHslId = createIdSeq_(sHasil, COL_HASIL.ID, 'HSL');
+    var hsRows = getSheetRows_(SHEET_NAMES.HASIL_TP).rows;
+    var nextHslId = createIdSeqFromRows_(hsRows, COL_HASIL.ID, 'HSL');
 
     var hasilIndex = {};
-    var hsRows = getSheetRows_(SHEET_NAMES.HASIL_TP).rows;
     for (var k = 0; k < hsRows.length; k++) {
       var hsr = hsRows[k];
       if (String(hsr[COL_HASIL.TAHUN]) === tahun && Number(hsr[COL_HASIL.SEMESTER]) === semester
@@ -986,6 +1321,7 @@ function handleSaveHasilBatch_(user, payload) {
       });
       applyRowUpdates_(sHasil, COL_HASIL.STATUS + 1, hslUpdates);
       appendRowsBatch_(sHasil, hslInserts);
+      bumpCacheVersions_({ kelas: scope.kelas });
       return { saved: resetCount, message: 'Berhasil menyinkronkan ulang T/R (terendah = R, lainnya = T) untuk ' + resetCount + ' sel.' };
     }
 
@@ -1006,6 +1342,7 @@ function handleSaveHasilBatch_(user, payload) {
 
     applyRowUpdates_(sHasil, COL_HASIL.STATUS + 1, hslUpdates);
     appendRowsBatch_(sHasil, hslInserts);
+    bumpCacheVersions_({ kelas: scope.kelas });
     return { saved: saved, message: 'Status T/R tersinkron (' + saved + ' perubahan).' };
   } finally {
     lock.releaseLock();
@@ -1021,32 +1358,21 @@ function handleGetLegerKelas_(user, payload) {
   var semester = Number(payload.semester || sekolah.semesterAktif || 1);
   var tahun = String(payload.tahunPelajaran || sekolah.tahunPelajaran);
   var mapels = getMapelForKelas_(kelas);
-  var students = getActiveStudentsPaged_(kelas, payload.search, payload.limit || 60, payload.offset || 0);
+  var snap = getClassSnapshot_(kelas, tahun, semester);
+  var students = filterStudentsPagedFromList_(snap.students, payload.search, payload.limit || 60, payload.offset || 0);
 
   var scores = {};
-  getSheetRows_(SHEET_NAMES.NILAI_SUMATIF).rows.forEach(function (r) {
-    if (String(r[COL_SUMATIF.TAHUN]) === tahun && Number(r[COL_SUMATIF.SEMESTER]) === semester && Number(r[COL_SUMATIF.KELAS]) === kelas) {
-      scores[String(r[COL_SUMATIF.ID_SISWA]) + '|' + String(r[COL_SUMATIF.KODE_MAPEL])] = r[COL_SUMATIF.NILAI_RAPORT];
-    }
-  });
-
-  var guruKelas = { namaGuru: '', nipGuru: '' };
-  getSheetRows_(SHEET_NAMES.PENGGUNA).rows.forEach(function (ur) {
-    if (
-      !guruKelas.namaGuru &&
-      String(ur[COL_USER.STATUS_AKTIF]) === 'AKTIF' &&
-      (String(ur[COL_USER.ROLE_CODE]) === 'GURU_KELAS_' + kelas || String(ur[COL_USER.KELAS_AKSES]) === String(kelas))
-    ) {
-      guruKelas = {
-        namaGuru: String(ur[COL_USER.NAMA_GURU] || ''),
-        nipGuru: String(ur[COL_USER.NIP_GURU] || ''),
-      };
-    }
+  mapels.forEach(function (m) {
+    var sMap = snap.sumatifByMapel[m.kode] || {};
+    Object.keys(sMap).forEach(function (sid) {
+      scores[sid + '|' + m.kode] = sMap[sid].nilaiRaport;
+    });
   });
 
   return {
+    version: snap.version,
     sekolah: sekolah,
-    guruKelas: guruKelas,
+    guruKelas: snap.guruKelas,
     kelas: kelas,
     semester: semester,
     tahunPelajaran: tahun,
@@ -1057,24 +1383,13 @@ function handleGetLegerKelas_(user, payload) {
   };
 }
 
-function handleGetJuaraKelas_(user, payload) {
-  var sekolah = getSekolahObj_();
-  var semester = Number(payload.semester || sekolah.semesterAktif || 1);
-  var tahun = String(payload.tahunPelajaran || sekolah.tahunPelajaran);
+function getJuaraAllCached_(tahun, semester) {
+  var ver = getCacheVersions_();
+  var cacheKey = 'RS_JUARA_' + tahun + '_S' + semester + '_V' + ver.dash + '_' + ver.meta;
+  var cached = cacheGetJson_(cacheKey);
+  if (cached) return cached;
+
   var allMapels = getMapelList_();
-
-  var reqKelas = payload.kelas;
-  var targetClasses = [];
-  if (reqKelas === 'ALL' && user.kelasAkses === 'ALL') {
-    targetClasses = [1, 2, 3, 4, 5, 6];
-  } else {
-    var k = Number(reqKelas && reqKelas !== 'ALL' ? reqKelas : (user.kelasAkses !== 'ALL' ? user.kelasAkses : 2));
-    if (user.kelasAkses !== 'ALL' && Number(user.kelasAkses) !== k) {
-      throw new Error('Akses ditolak untuk melihat Juara Kelas ' + k);
-    }
-    targetClasses = [k];
-  }
-
   var allSiswaRows = getSheetRows_(SHEET_NAMES.SISWA).rows.filter(function (r) {
     return String(r[COL_SISWA.STATUS_AKTIF]) === 'AKTIF';
   });
@@ -1082,7 +1397,6 @@ function handleGetJuaraKelas_(user, payload) {
     return String(r[COL_SUMATIF.TAHUN]) === tahun && Number(r[COL_SUMATIF.SEMESTER]) === semester;
   });
 
-  // Index nilai raport per siswa + mapel
   var scoreByStudent = {};
   sumatifRows.forEach(function (r) {
     var kode = String(r[COL_SUMATIF.KODE_MAPEL]);
@@ -1093,12 +1407,11 @@ function handleGetJuaraKelas_(user, payload) {
     scoreByStudent[sid][kode] = Number(nr);
   });
 
-  var classesResult = targetClasses.map(function (kls) {
+  var byClass = {};
+  [1, 2, 3, 4, 5, 6].forEach(function (kls) {
     var classMapels = allMapels.filter(function (m) { return isMapelForKelas_(m, kls); });
     var mapelCount = classMapels.length;
-    var studentsInClass = allSiswaRows.filter(function (r) {
-      return Number(r[COL_SISWA.KELAS]) === kls;
-    });
+    var studentsInClass = allSiswaRows.filter(function (r) { return Number(r[COL_SISWA.KELAS]) === kls; });
 
     var ranked = studentsInClass.map(function (r) {
       var sid = String(r[COL_SISWA.ID]);
@@ -1138,7 +1451,7 @@ function handleGetJuaraKelas_(user, payload) {
       item.peringkat = idx + 1;
     });
 
-    return {
+    byClass[kls] = {
       kelas: kls,
       totalSiswa: ranked.length,
       totalMapel: mapelCount,
@@ -1147,11 +1460,33 @@ function handleGetJuaraKelas_(user, payload) {
     };
   });
 
+  cachePutJson_(cacheKey, byClass);
+  return byClass;
+}
+
+function handleGetJuaraKelas_(user, payload) {
+  var sekolah = getSekolahObj_();
+  var semester = Number(payload.semester || sekolah.semesterAktif || 1);
+  var tahun = String(payload.tahunPelajaran || sekolah.tahunPelajaran);
+
+  var reqKelas = payload.kelas;
+  var targetClasses = [];
+  if (reqKelas === 'ALL' && user.kelasAkses === 'ALL') {
+    targetClasses = [1, 2, 3, 4, 5, 6];
+  } else {
+    var k = Number(reqKelas && reqKelas !== 'ALL' ? reqKelas : (user.kelasAkses !== 'ALL' ? user.kelasAkses : 2));
+    if (user.kelasAkses !== 'ALL' && Number(user.kelasAkses) !== k) {
+      throw new Error('Akses ditolak untuk melihat Juara Kelas ' + k);
+    }
+    targetClasses = [k];
+  }
+
+  var byClass = getJuaraAllCached_(tahun, semester);
   return {
     sekolah: sekolah,
     semester: semester,
     tahunPelajaran: tahun,
-    classes: classesResult,
+    classes: targetClasses.map(function (kls) { return byClass[kls]; }),
   };
 }
 
@@ -1166,21 +1501,11 @@ function handleGetKehadiran_(user, payload) {
   var canEdit = user.roleCode === 'ADMIN' || (user.kelasAkses !== 'ALL' && Number(user.kelasAkses) === kelas);
   var lockReason = canEdit ? '' : 'Rekap ketidakhadiran kelas diisi oleh Guru Kelas atau Admin.';
 
-  var paged = getActiveStudentsPaged_(kelas, payload.search, payload.limit || 60, payload.offset || 0);
-  var kehadiranMap = {};
-  getSheetRows_(SHEET_NAMES.KEHADIRAN).rows.forEach(function (r) {
-    if (String(r[COL_KEHADIRAN.TAHUN]) === tahun
-      && Number(r[COL_KEHADIRAN.SEMESTER]) === semester
-      && Number(r[COL_KEHADIRAN.KELAS]) === kelas) {
-      kehadiranMap[String(r[COL_KEHADIRAN.ID_SISWA])] = {
-        sakit: Number(r[COL_KEHADIRAN.SAKIT] || 0),
-        ijin: Number(r[COL_KEHADIRAN.IJIN] || 0),
-        tanpaKeterangan: Number(r[COL_KEHADIRAN.TANPA_KETERANGAN] || 0),
-      };
-    }
-  });
+  var snap = getClassSnapshot_(kelas, tahun, semester);
+  var paged = filterStudentsPagedFromList_(snap.students, payload.search, payload.limit || 60, payload.offset || 0);
 
   return {
+    version: snap.version,
     kelas: kelas,
     semester: semester,
     tahunPelajaran: tahun,
@@ -1188,7 +1513,7 @@ function handleGetKehadiran_(user, payload) {
     lockReason: lockReason,
     students: paged.items,
     total: paged.total,
-    kehadiranMap: kehadiranMap,
+    kehadiranMap: snap.kehadiranMap || {},
   };
 }
 
@@ -1214,8 +1539,8 @@ function handleSaveKehadiranBatch_(user, payload) {
     invalidateReqCache_(SHEET_NAMES.KEHADIRAN);
     var ss = SpreadsheetApp.getActiveSpreadsheet();
     var sheet = ss.getSheetByName(SHEET_NAMES.KEHADIRAN);
-    var nextHdrId = createIdSeq_(sheet, COL_KEHADIRAN.ID, 'HDR');
     var rows = getSheetRows_(SHEET_NAMES.KEHADIRAN).rows;
+    var nextHdrId = createIdSeqFromRows_(rows, COL_KEHADIRAN.ID, 'HDR');
     var rowIndex = {};
     for (var i = 0; i < rows.length; i++) {
       var r = rows[i];
@@ -1247,6 +1572,7 @@ function handleSaveKehadiranBatch_(user, payload) {
 
     applyRowUpdates_(sheet, COL_KEHADIRAN.SAKIT + 1, khUpdates);
     appendRowsBatch_(sheet, khInserts);
+    bumpCacheVersions_({ kelas: kelas });
     return { saved: saved, message: 'Kehadiran ' + saved + ' siswa tersinkron.' };
   } finally {
     lock.releaseLock();
@@ -1275,11 +1601,13 @@ function handleSaveSiswa_(user, payload) {
   var lock = LockService.getScriptLock();
   lock.waitLock(15000);
   try {
+    invalidateReqCache_(SHEET_NAMES.SISWA);
     var ss = SpreadsheetApp.getActiveSpreadsheet();
     var sheet = ss.getSheetByName(SHEET_NAMES.SISWA);
     var rows = getSheetRows_(SHEET_NAMES.SISWA).rows;
+    var nextSisId = createIdSeqFromRows_(rows, COL_SISWA.ID, 'SIS');
     var rowData = [
-      payload.id ? String(payload.id) : generateNextId_(sheet, COL_SISWA.ID, 'SIS'),
+      payload.id ? String(payload.id) : nextSisId(),
       kelas,
       sanitizeText_(payload.nipd),
       sanitizeText_(payload.nisn),
@@ -1301,11 +1629,13 @@ function handleSaveSiswa_(user, payload) {
       for (var i = 0; i < rows.length; i++) {
         if (String(rows[i][COL_SISWA.ID]) === String(payload.id)) {
           sheet.getRange(i + 2, 1, 1, rowData.length).setValues([rowData]);
+          bumpCacheVersions_({ kelas: kelas, siswa: true, dash: true });
           return { id: rowData[0], message: 'Data siswa diperbarui.' };
         }
       }
     }
     sheet.appendRow(rowData);
+    bumpCacheVersions_({ kelas: kelas, siswa: true, dash: true });
     return { id: rowData[0], message: 'Siswa baru berhasil ditambahkan.' };
   } finally {
     lock.releaseLock();
@@ -1322,9 +1652,11 @@ function handleBulkImportSiswa_(user, payload) {
   var lock = LockService.getScriptLock();
   lock.waitLock(15000);
   try {
+    invalidateReqCache_(SHEET_NAMES.SISWA);
     var ss = SpreadsheetApp.getActiveSpreadsheet();
     var sheet = ss.getSheetByName(SHEET_NAMES.SISWA);
-    var nextSisId = createIdSeq_(sheet, COL_SISWA.ID, 'SIS');
+    var rows = getSheetRows_(SHEET_NAMES.SISWA).rows;
+    var nextSisId = createIdSeqFromRows_(rows, COL_SISWA.ID, 'SIS');
     var batchRows = [];
     items.forEach(function (it) {
       var nama = sanitizeText_(it.nama);
@@ -1341,6 +1673,7 @@ function handleBulkImportSiswa_(user, payload) {
       ]);
     });
     appendRowsBatch_(sheet, batchRows);
+    bumpCacheVersions_({ allClasses: true, siswa: true, dash: true });
     return { imported: batchRows.length, message: batchRows.length + ' siswa berhasil diimpor.' };
   } finally {
     lock.releaseLock();
@@ -1355,15 +1688,18 @@ function handleDeleteSiswa_(user, payload) {
   var lock = LockService.getScriptLock();
   lock.waitLock(15000);
   try {
+    invalidateReqCache_(SHEET_NAMES.SISWA);
     var ss = SpreadsheetApp.getActiveSpreadsheet();
     var sheet = ss.getSheetByName(SHEET_NAMES.SISWA);
     var rows = getSheetRows_(SHEET_NAMES.SISWA).rows;
     for (var i = 0; i < rows.length; i++) {
       if (String(rows[i][COL_SISWA.ID]) === id) {
-        if (user.kelasAkses !== 'ALL' && Number(rows[i][COL_SISWA.KELAS]) !== Number(user.kelasAkses)) {
+        var delKelas = Number(rows[i][COL_SISWA.KELAS]);
+        if (user.kelasAkses !== 'ALL' && delKelas !== Number(user.kelasAkses)) {
           throw new Error('Tidak berwenang menghapus siswa kelas lain.');
         }
         sheet.getRange(i + 2, COL_SISWA.STATUS_AKTIF + 1).setValue('NONAKTIF');
+        bumpCacheVersions_({ kelas: delKelas, siswa: true, dash: true });
         return { message: 'Siswa dinonaktifkan.' };
       }
     }
@@ -1406,11 +1742,13 @@ function handleSaveTP_(user, payload) {
   var lock = LockService.getScriptLock();
   lock.waitLock(15000);
   try {
+    invalidateReqCache_(SHEET_NAMES.TP);
     var ss = SpreadsheetApp.getActiveSpreadsheet();
     var sheet = ss.getSheetByName(SHEET_NAMES.TP);
     var rows = getSheetRows_(SHEET_NAMES.TP).rows;
+    var nextTpId = createIdSeqFromRows_(rows, COL_TP.ID, 'TP');
     var rowData = [
-      payload.id ? String(payload.id) : generateNextId_(sheet, COL_TP.ID, 'TP'),
+      payload.id ? String(payload.id) : nextTpId(),
       scope.kelas,
       scope.mapel,
       semester,
@@ -1424,11 +1762,13 @@ function handleSaveTP_(user, payload) {
       for (var i = 0; i < rows.length; i++) {
         if (String(rows[i][COL_TP.ID]) === String(payload.id)) {
           sheet.getRange(i + 2, 1, 1, rowData.length).setValues([rowData]);
+          bumpCacheVersions_({ kelas: scope.kelas, tp: true, dash: true });
           return { id: rowData[0], message: 'TP diperbarui.' };
         }
       }
     }
     sheet.appendRow(rowData);
+    bumpCacheVersions_({ kelas: scope.kelas, tp: true, dash: true });
     return { id: rowData[0], message: 'TP baru ditambahkan.' };
   } finally {
     lock.releaseLock();
@@ -1441,9 +1781,11 @@ function handleBulkImportTP_(user, payload) {
   var lock = LockService.getScriptLock();
   lock.waitLock(15000);
   try {
+    invalidateReqCache_(SHEET_NAMES.TP);
     var ss = SpreadsheetApp.getActiveSpreadsheet();
     var sheet = ss.getSheetByName(SHEET_NAMES.TP);
-    var nextTpId = createIdSeq_(sheet, COL_TP.ID, 'TP');
+    var rows = getSheetRows_(SHEET_NAMES.TP).rows;
+    var nextTpId = createIdSeqFromRows_(rows, COL_TP.ID, 'TP');
     var batchRows = [];
     items.forEach(function (it, idx) {
       var kls = Number(it.kelas || (user.kelasAkses !== 'ALL' ? user.kelasAkses : 2));
@@ -1459,6 +1801,7 @@ function handleBulkImportTP_(user, payload) {
       ]);
     });
     appendRowsBatch_(sheet, batchRows);
+    bumpCacheVersions_({ allClasses: true, tp: true, dash: true });
     return { imported: batchRows.length, message: batchRows.length + ' TP berhasil diimpor.' };
   } finally {
     lock.releaseLock();
@@ -1470,14 +1813,17 @@ function handleDeleteTP_(user, payload) {
   var lock = LockService.getScriptLock();
   lock.waitLock(15000);
   try {
+    invalidateReqCache_(SHEET_NAMES.TP);
     var ss = SpreadsheetApp.getActiveSpreadsheet();
     var sheet = ss.getSheetByName(SHEET_NAMES.TP);
     var rows = getSheetRows_(SHEET_NAMES.TP).rows;
     for (var i = 0; i < rows.length; i++) {
       if (String(rows[i][COL_TP.ID]) === id) {
-        var perm = checkWritePermission_(user, Number(rows[i][COL_TP.KELAS]), String(rows[i][COL_TP.KODE_MAPEL]));
+        var delKelas = Number(rows[i][COL_TP.KELAS]);
+        var perm = checkWritePermission_(user, delKelas, String(rows[i][COL_TP.KODE_MAPEL]));
         if (!perm.canEdit) throw new Error(perm.reason);
         sheet.getRange(i + 2, COL_TP.STATUS_AKTIF + 1).setValue('NONAKTIF');
+        bumpCacheVersions_({ kelas: delKelas, tp: true, dash: true });
         return { message: 'TP dinonaktifkan.' };
       }
     }
@@ -1488,23 +1834,22 @@ function handleDeleteTP_(user, payload) {
 }
 
 function handleGetSettings_(user) {
-  var sekolah = getSekolahObj_();
-  var mapel = getMapelList_();
-  var users = getSheetRows_(SHEET_NAMES.PENGGUNA).rows.map(function (r) {
+  var meta = getMetaCached_();
+  var users = meta.users.map(function (u) {
     return {
-      id: String(r[COL_USER.ID]),
-      roleCode: String(r[COL_USER.ROLE_CODE]),
-      namaTampilan: String(r[COL_USER.NAMA_TAMPILAN]),
-      namaGuru: String(r[COL_USER.NAMA_GURU]),
-      nipGuru: String(r[COL_USER.NIP_GURU]),
-      kelasAkses: String(r[COL_USER.KELAS_AKSES]),
-      mapelAkses: String(r[COL_USER.MAPEL_AKSES]),
-      statusAktif: String(r[COL_USER.STATUS_AKTIF]),
+      id: u.id,
+      roleCode: u.roleCode,
+      namaTampilan: u.namaTampilan,
+      namaGuru: u.namaGuru,
+      nipGuru: u.nipGuru,
+      kelasAkses: u.kelasAkses,
+      mapelAkses: u.mapelAkses,
+      statusAktif: u.statusAktif,
     };
   });
   return {
-    sekolah: sekolah,
-    mapel: mapel,
+    sekolah: meta.sekolah,
+    mapel: meta.mapels,
     users: user.roleCode === 'ADMIN' ? users : users.filter(function (u) { return u.roleCode === user.roleCode; }),
   };
 }
@@ -1516,6 +1861,7 @@ function handleSaveSekolah_(user, payload) {
   var lock = LockService.getScriptLock();
   lock.waitLock(15000);
   try {
+    invalidateReqCache_();
     var ss = SpreadsheetApp.getActiveSpreadsheet();
     var sheet = ss.getSheetByName(SHEET_NAMES.SEKOLAH);
     var rowData = [
@@ -1542,7 +1888,8 @@ function handleSaveSekolah_(user, payload) {
     } else {
       sheet.appendRow(rowData);
     }
-    return { message: 'Profil sekolah & KKTP berhasil disimpan.', sekolah: getSekolahObj_() };
+    bumpCacheVersions_({ meta: true, allClasses: true, dash: true, siswa: true, tp: true });
+    return { message: 'Profil sekolah & KKTP berhasil disimpan.', sekolah: parseSekolahRow_([rowData]) };
   } finally {
     lock.releaseLock();
   }
@@ -1556,6 +1903,7 @@ function handleSaveUser_(user, payload) {
   var lock = LockService.getScriptLock();
   lock.waitLock(15000);
   try {
+    invalidateReqCache_(SHEET_NAMES.PENGGUNA);
     var ss = SpreadsheetApp.getActiveSpreadsheet();
     var sheet = ss.getSheetByName(SHEET_NAMES.PENGGUNA);
     var rows = getSheetRows_(SHEET_NAMES.PENGGUNA).rows;
@@ -1570,6 +1918,7 @@ function handleSaveUser_(user, payload) {
         if (payload.newPin && String(payload.newPin).trim().length >= 4) {
           sheet.getRange(i + 2, COL_USER.PIN_HASH + 1).setValue(String(payload.newPin).trim());
         }
+        bumpCacheVersions_({ meta: true, allClasses: true });
         return { message: 'Data guru / PIN berhasil diperbarui.' };
       }
     }
@@ -1589,6 +1938,7 @@ function handleSaveMapel_(user, payload) {
   var lock = LockService.getScriptLock();
   lock.waitLock(15000);
   try {
+    invalidateReqCache_(SHEET_NAMES.MAPEL);
     var ss = SpreadsheetApp.getActiveSpreadsheet();
     var sheet = ss.getSheetByName(SHEET_NAMES.MAPEL);
     var rows = getSheetRows_(SHEET_NAMES.MAPEL).rows;
@@ -1601,11 +1951,13 @@ function handleSaveMapel_(user, payload) {
           Number(payload.urutan || (i + 1)),
           sanitizeText_(payload.kelasBerlaku || rows[i][COL_MAPEL.KELAS_BERLAKU] || 'ALL'),
         ]]);
+        bumpCacheVersions_({ meta: true, allClasses: true, dash: true });
         return { message: 'Mata pelajaran diperbarui.' };
       }
     }
-    var newId = generateNextId_(sheet, COL_MAPEL.ID, 'MPL');
+    var newId = createIdSeqFromRows_(rows, COL_MAPEL.ID, 'MPL')();
     sheet.appendRow([newId, kode, nama, sanitizeText_(payload.kategori || 'WAJIB'), sanitizeText_(payload.pemilikRole || 'GURU_KELAS'), Number(payload.urutan || 99), sanitizeText_(payload.kelasBerlaku || 'ALL')]);
+    bumpCacheVersions_({ meta: true, allClasses: true, dash: true });
     return { message: 'Mata pelajaran baru ditambahkan.' };
   } finally {
     lock.releaseLock();

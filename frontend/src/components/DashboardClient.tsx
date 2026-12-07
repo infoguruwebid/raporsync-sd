@@ -7,6 +7,7 @@ import {
   getGasUrl,
   getStoredSession,
   loginRole,
+  prefetchClassBundle,
   setGasUrl,
   testGasConnection,
   type AuthSession,
@@ -54,8 +55,10 @@ export function DashboardClient() {
     setDashError('');
     setLoading(true);
     try {
-      const data = await fetchDashboard({ kelas, semester: s.sekolah.semesterAktif }, force);
+      const sem = s.sekolah.semesterAktif || 1;
+      const data = await fetchDashboard({ kelas, semester: sem }, force);
       setDash(data);
+      void prefetchClassBundle(kelas, sem, force);
     } catch (e) {
       setDashError(e instanceof Error ? e.message : 'Gagal memuat ringkasan.');
     } finally {
@@ -64,9 +67,17 @@ export function DashboardClient() {
   };
 
   useEffect(() => {
-    if (session) {
-      loadDash(session, kelasView, false);
-    }
+    if (!session) return;
+    loadDash(session, kelasView, false);
+    const onCache = (ev: Event) => {
+      const k = (ev as CustomEvent<{ key?: string }>).detail?.key || '';
+      if (k.startsWith('dashboard:')) {
+        loadDash(session, kelasView, false);
+      }
+    };
+    window.addEventListener('raporsync-cache-updated', onCache);
+    return () => window.removeEventListener('raporsync-cache-updated', onCache);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session, kelasView]);
 
   const handleSaveApi = async () => {

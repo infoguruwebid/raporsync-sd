@@ -8,6 +8,7 @@ import {
   filterMapelsForRoleAndClass,
   getStoredSession,
   loadDraftLocal,
+  prefetchClassBundle,
   saveDraftLocal,
   saveHasilBatch,
   type AuthSession,
@@ -135,6 +136,16 @@ export function HasilClient() {
     if (!session) return;
     if (tab === 'ERAPOR') loadHasil(false);
     else loadLeger(false);
+    void prefetchClassBundle(kelas, semester);
+    const onCache = (ev: Event) => {
+      const k = (ev as CustomEvent<{ key?: string }>).detail?.key || '';
+      if (dirtyKeysRef.current.size === 0 && (k.startsWith('hasil:') || k.startsWith('leger:') || k.startsWith('bundle:'))) {
+        if (tab === 'ERAPOR') loadHasil(false);
+        else loadLeger(false);
+      }
+    };
+    window.addEventListener('raporsync-cache-updated', onCache);
+    return () => window.removeEventListener('raporsync-cache-updated', onCache);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session, tab, kelas, mapel, semester]);
 

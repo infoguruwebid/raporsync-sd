@@ -4,6 +4,7 @@ import Link from 'next/link';
 import {
   fetchLegerKelas,
   getStoredSession,
+  prefetchClassBundle,
   type AuthSession,
 } from '@/lib/api';
 import { exportRekapNilaiXlsx } from '@/lib/excel';
@@ -42,7 +43,17 @@ export function RekapClient() {
   };
 
   useEffect(() => {
-    if (session) loadRekap(false);
+    if (!session) return;
+    loadRekap(false);
+    void prefetchClassBundle(kelas, semester);
+    const onCache = (ev: Event) => {
+      const k = (ev as CustomEvent<{ key?: string }>).detail?.key || '';
+      if (k.startsWith('leger:') || k.startsWith('bundle:')) {
+        loadRekap(false);
+      }
+    };
+    window.addEventListener('raporsync-cache-updated', onCache);
+    return () => window.removeEventListener('raporsync-cache-updated', onCache);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session, kelas, semester]);
 
