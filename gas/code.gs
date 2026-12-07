@@ -57,8 +57,11 @@ var COL_KEHADIRAN = {
   SAKIT: 5, IJIN: 6, TANPA_KETERANGAN: 7, UPDATED_AT: 8, UPDATED_BY: 9
 };
 
+var _reqSheetCache = {};
+
 function doGet(e) {
   try {
+    _reqSheetCache = {};
     ensureReady_();
     var action = (e && e.parameter && e.parameter.action) ? String(e.parameter.action) : 'ping';
     if (action === 'ping') {
@@ -75,6 +78,7 @@ function doGet(e) {
 
 function doPost(e) {
   try {
+    _reqSheetCache = {};
     ensureReady_();
     var raw = (e && e.postData && e.postData.contents) ? e.postData.contents : '{}';
     var req = JSON.parse(raw);
@@ -158,14 +162,78 @@ function ensureReady_() {
 }
 
 function getSheetRows_(name) {
+  if (_reqSheetCache[name]) {
+    return _reqSheetCache[name];
+  }
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var sheet = ss.getSheetByName(name);
   if (!sheet) return { sheet: null, rows: [] };
   var lastRow = sheet.getLastRow();
-  if (lastRow <= 1) return { sheet: sheet, rows: [] };
+  if (lastRow <= 1) {
+    var emptyRes = { sheet: sheet, rows: [] };
+    _reqSheetCache[name] = emptyRes;
+    return emptyRes;
+  }
   var lastCol = sheet.getLastColumn();
   var rows = sheet.getRange(2, 1, lastRow - 1, lastCol).getValues();
-  return { sheet: sheet, rows: rows };
+  var res = { sheet: sheet, rows: rows };
+  _reqSheetCache[name] = res;
+  return res;
+}
+
+function invalidateReqCache_(name) {
+  if (name) delete _reqSheetCache[name];
+  else _reqSheetCache = {};
+}
+
+function createIdSeq_(sheet, idColIndex, prefix) {
+  var ym = Utilities.formatDate(new Date(), 'Asia/Jakarta', 'yyyyMM');
+  var head = prefix + '-' + ym + '-';
+  var maxSeq = 0;
+  var lastRow = sheet ? sheet.getLastRow() : 0;
+  if (lastRow > 1) {
+    var vals = sheet.getRange(2, idColIndex + 1, lastRow - 1, 1).getValues();
+    for (var i = 0; i < vals.length; i++) {
+      var idStr = String(vals[i][0] || '');
+      if (idStr.indexOf(head) === 0) {
+        var part = parseInt(idStr.substring(head.length), 10);
+        if (!isNaN(part) && part > maxSeq) maxSeq = part;
+      }
+    }
+  }
+  return function () {
+    maxSeq++;
+    var next = String(maxSeq);
+    while (next.length < 3) next = '0' + next;
+    return head + next;
+  };
+}
+
+function appendRowsBatch_(sheet, rows) {
+  if (!sheet || !rows || !rows.length) return;
+  var startRow = Math.max(2, sheet.getLastRow() + 1);
+  sheet.getRange(startRow, 1, rows.length, rows[0].length).setValues(rows);
+}
+
+/**
+ * Mengelompokkan pembaruan baris berurutan agar ditulis dalam blok setValues seefisien mungkin,
+ * tanpa menyentuh baris milik kelas/mapel lain.
+ */
+function applyRowUpdates_(sheet, startCol1Based, updates) {
+  if (!sheet || !updates || !updates.length) return;
+  updates.sort(function (a, b) { return a.rowNum - b.rowNum; });
+  var i = 0;
+  while (i < updates.length) {
+    var startRow = updates[i].rowNum;
+    var block = [updates[i].values];
+    var j = i + 1;
+    while (j < updates.length && updates[j].rowNum === startRow + block.length) {
+      block.push(updates[j].values);
+      j++;
+    }
+    sheet.getRange(startRow, startCol1Based, block.length, block[0].length).setValues(block);
+    i = j;
+  }
 }
 
 function sanitizeText_(val) {
@@ -616,25 +684,27 @@ function handleSaveNilaiBatch_(user, payload) {
   var lock = LockService.getScriptLock();
   lock.waitLock(15000);
   try {
+    invalidateReqCache_(SHEET_NAMES.NILAI_HARIAN);
+    invalidateReqCache_(SHEET_NAMES.NILAI_SUMATIF);
+    invalidateReqCache_(SHEET_NAMES.HASIL_TP);
     var ss = SpreadsheetApp.getActiveSpreadsheet();
     var sHarian = ss.getSheetByName(SHEET_NAMES.NILAI_HARIAN);
     var sSumatif = ss.getSheetByName(SHEET_NAMES.NILAI_SUMATIF);
     var sHasil = ss.getSheetByName(SHEET_NAMES.HASIL_TP);
     var activeTPs = getActiveTPs_(scope.kelas, scope.mapel, semester);
-    var activeTpSet = {};
-    activeTPs.forEach(function (t) { activeTpSet[t.id] = true; });
-
     var nowIso = new Date().toISOString();
-    var kktp = sekolah.kktpDefault || 75;
 
-    // Index existing rows for quick update
+    var nextNHId = createIdSeq_(sHarian, COL_HARIAN.ID, 'NH');
+    var nextSumId = createIdSeq_(sSumatif, COL_SUMATIF.ID, 'SUM');
+    var nextHslId = createIdSeq_(sHasil, COL_HASIL.ID, 'HSL');
+
     var harianIndex = {};
     var hRows = getSheetRows_(SHEET_NAMES.NILAI_HARIAN).rows;
     for (var i = 0; i < hRows.length; i++) {
       var hr = hRows[i];
       if (String(hr[COL_HARIAN.TAHUN]) === tahun && Number(hr[COL_HARIAN.SEMESTER]) === semester
         && Number(hr[COL_HARIAN.KELAS]) === scope.kelas && String(hr[COL_HARIAN.KODE_MAPEL]) === scope.mapel) {
-        harianIndex[String(hr[COL_HARIAN.ID_SISWA]) + '|' + String(hr[COL_HARIAN.ID_TP])] = { rowNum: i + 2, id: hr[COL_HARIAN.ID], skor: hr[COL_HARIAN.SKOR] };
+        harianIndex[String(hr[COL_HARIAN.ID_SISWA]) + '|' + String(hr[COL_HARIAN.ID_TP])] = { rowNum: i + 2, skor: hr[COL_HARIAN.SKOR] };
       }
     }
 
@@ -644,7 +714,7 @@ function handleSaveNilaiBatch_(user, payload) {
       var sr = sRows[j];
       if (String(sr[COL_SUMATIF.TAHUN]) === tahun && Number(sr[COL_SUMATIF.SEMESTER]) === semester
         && Number(sr[COL_SUMATIF.KELAS]) === scope.kelas && String(sr[COL_SUMATIF.KODE_MAPEL]) === scope.mapel) {
-        sumatifIndex[String(sr[COL_SUMATIF.ID_SISWA])] = { rowNum: j + 2, id: sr[COL_SUMATIF.ID] };
+        sumatifIndex[String(sr[COL_SUMATIF.ID_SISWA])] = { rowNum: j + 2 };
       }
     }
 
@@ -656,11 +726,17 @@ function handleSaveNilaiBatch_(user, payload) {
         && Number(hsr[COL_HASIL.KELAS]) === scope.kelas && String(hsr[COL_HASIL.KODE_MAPEL]) === scope.mapel) {
         hasilIndex[String(hsr[COL_HASIL.ID_SISWA]) + '|' + String(hsr[COL_HASIL.ID_TP])] = {
           rowNum: k + 2,
-          id: hsr[COL_HASIL.ID],
           isManual: String(hsr[COL_HASIL.IS_MANUAL]).toUpperCase() === 'TRUE' || hsr[COL_HASIL.IS_MANUAL] === true,
         };
       }
     }
+
+    var hUpdates = [];
+    var hInserts = [];
+    var hslUpdates = [];
+    var hslInserts = [];
+    var sumUpdates = [];
+    var sumInserts = [];
 
     var savedCount = 0;
     entries.forEach(function (entry) {
@@ -670,7 +746,6 @@ function handleSaveNilaiBatch_(user, payload) {
       var scoresForAvg = [];
       var studentTpScores = {};
 
-      // Update Harian TP & kumpulkan seluruh skor TP siswa untuk menentukan nilai terendah
       activeTPs.forEach(function (tp) {
         var key = idSiswa + '|' + tp.id;
         var hasIncoming = Object.prototype.hasOwnProperty.call(harianObj, tp.id);
@@ -678,12 +753,12 @@ function handleSaveNilaiBatch_(user, payload) {
 
         if (hasIncoming) {
           if (harianIndex[key]) {
-            sHarian.getRange(harianIndex[key].rowNum, COL_HARIAN.SKOR + 1, 1, 3).setValues([[skorVal, nowIso, user.id]]);
+            hUpdates.push({ rowNum: harianIndex[key].rowNum, values: [skorVal, nowIso, user.id] });
             harianIndex[key].skor = skorVal;
           } else if (skorVal !== '') {
-            var newId = generateNextId_(sHarian, COL_HARIAN.ID, 'NH');
-            sHarian.appendRow([newId, tahun, semester, scope.kelas, scope.mapel, idSiswa, tp.id, skorVal, nowIso, user.id]);
-            harianIndex[key] = { rowNum: sHarian.getLastRow(), id: newId, skor: skorVal };
+            var newId = nextNHId();
+            hInserts.push([newId, tahun, semester, scope.kelas, scope.mapel, idSiswa, tp.id, skorVal, nowIso, user.id]);
+            harianIndex[key] = { rowNum: 0, skor: skorVal };
           }
         }
 
@@ -693,7 +768,6 @@ function handleSaveNilaiBatch_(user, payload) {
         }
       });
 
-      // Auto-sync HasilRaporTP: nilai terendah siswa = 'R', sisanya = 'T' (kecuali sudah override manual)
       var autoStatuses = computeAutoTPStatusMap_(studentTpScores);
       activeTPs.forEach(function (tp) {
         var autoStatus = autoStatuses[tp.id];
@@ -701,12 +775,12 @@ function handleSaveNilaiBatch_(user, payload) {
         var key = idSiswa + '|' + tp.id;
         if (hasilIndex[key]) {
           if (!hasilIndex[key].isManual) {
-            sHasil.getRange(hasilIndex[key].rowNum, COL_HASIL.STATUS + 1, 1, 4).setValues([[autoStatus, 'FALSE', nowIso, user.id]]);
+            hslUpdates.push({ rowNum: hasilIndex[key].rowNum, values: [autoStatus, 'FALSE', nowIso, user.id] });
           }
         } else {
-          var newHasilId = generateNextId_(sHasil, COL_HASIL.ID, 'HSL');
-          sHasil.appendRow([newHasilId, tahun, semester, scope.kelas, scope.mapel, idSiswa, tp.id, autoStatus, 'FALSE', nowIso, user.id]);
-          hasilIndex[key] = { rowNum: sHasil.getLastRow(), id: newHasilId, isManual: false };
+          var newHasilId = nextHslId();
+          hslInserts.push([newHasilId, tahun, semester, scope.kelas, scope.mapel, idSiswa, tp.id, autoStatus, 'FALSE', nowIso, user.id]);
+          hasilIndex[key] = { rowNum: 0, isManual: false };
         }
       });
 
@@ -720,17 +794,22 @@ function handleSaveNilaiBatch_(user, payload) {
         : '';
 
       if (sumatifIndex[idSiswa]) {
-        sSumatif.getRange(sumatifIndex[idSiswa].rowNum, COL_SUMATIF.RATA_HARIAN + 1, 1, 6)
-          .setValues([[rataHarian, stsVal, sasVal, nilaiRaport, nowIso, user.id]]);
+        sumUpdates.push({ rowNum: sumatifIndex[idSiswa].rowNum, values: [rataHarian, stsVal, sasVal, nilaiRaport, nowIso, user.id] });
       } else {
-        var newSumId = generateNextId_(sSumatif, COL_SUMATIF.ID, 'SUM');
-        sSumatif.appendRow([newSumId, tahun, semester, scope.kelas, scope.mapel, idSiswa, rataHarian, stsVal, sasVal, nilaiRaport, nowIso, user.id]);
-        sumatifIndex[idSiswa] = { rowNum: sSumatif.getLastRow(), id: newSumId };
+        var newSumId = nextSumId();
+        sumInserts.push([newSumId, tahun, semester, scope.kelas, scope.mapel, idSiswa, rataHarian, stsVal, sasVal, nilaiRaport, nowIso, user.id]);
       }
       savedCount++;
     });
 
-    return { saved: savedCount, message: 'Berhasil menyimpan nilai ' + savedCount + ' siswa.' };
+    applyRowUpdates_(sHarian, COL_HARIAN.SKOR + 1, hUpdates);
+    appendRowsBatch_(sHarian, hInserts);
+    applyRowUpdates_(sHasil, COL_HASIL.STATUS + 1, hslUpdates);
+    appendRowsBatch_(sHasil, hslInserts);
+    applyRowUpdates_(sSumatif, COL_SUMATIF.RATA_HARIAN + 1, sumUpdates);
+    appendRowsBatch_(sSumatif, sumInserts);
+
+    return { saved: savedCount, message: 'Tersinkron ' + savedCount + ' siswa.' };
   } finally {
     lock.releaseLock();
   }
@@ -861,10 +940,11 @@ function handleSaveHasilBatch_(user, payload) {
   var lock = LockService.getScriptLock();
   lock.waitLock(15000);
   try {
+    invalidateReqCache_(SHEET_NAMES.HASIL_TP);
     var ss = SpreadsheetApp.getActiveSpreadsheet();
     var sHasil = ss.getSheetByName(SHEET_NAMES.HASIL_TP);
     var nowIso = new Date().toISOString();
-    var kktp = sekolah.kktpDefault || 75;
+    var nextHslId = createIdSeq_(sHasil, COL_HASIL.ID, 'HSL');
 
     var hasilIndex = {};
     var hsRows = getSheetRows_(SHEET_NAMES.HASIL_TP).rows;
@@ -875,6 +955,9 @@ function handleSaveHasilBatch_(user, payload) {
         hasilIndex[String(hsr[COL_HASIL.ID_SISWA]) + '|' + String(hsr[COL_HASIL.ID_TP])] = { rowNum: k + 2 };
       }
     }
+
+    var hslUpdates = [];
+    var hslInserts = [];
 
     if (payload.resetFromDaily) {
       var byStudent = {};
@@ -894,15 +977,15 @@ function handleSaveHasilBatch_(user, payload) {
           var st = autoMap[tid];
           var key = sid + '|' + tid;
           if (hasilIndex[key]) {
-            sHasil.getRange(hasilIndex[key].rowNum, COL_HASIL.STATUS + 1, 1, 4).setValues([[st, 'FALSE', nowIso, user.id]]);
+            hslUpdates.push({ rowNum: hasilIndex[key].rowNum, values: [st, 'FALSE', nowIso, user.id] });
           } else {
-            var newId = generateNextId_(sHasil, COL_HASIL.ID, 'HSL');
-            sHasil.appendRow([newId, tahun, semester, scope.kelas, scope.mapel, sid, tid, st, 'FALSE', nowIso, user.id]);
-            hasilIndex[key] = { rowNum: sHasil.getLastRow() };
+            hslInserts.push([nextHslId(), tahun, semester, scope.kelas, scope.mapel, sid, tid, st, 'FALSE', nowIso, user.id]);
           }
           resetCount++;
         });
       });
+      applyRowUpdates_(sHasil, COL_HASIL.STATUS + 1, hslUpdates);
+      appendRowsBatch_(sHasil, hslInserts);
       return { saved: resetCount, message: 'Berhasil menyinkronkan ulang T/R (terendah = R, lainnya = T) untuk ' + resetCount + ' sel.' };
     }
 
@@ -913,16 +996,17 @@ function handleSaveHasilBatch_(user, payload) {
       if (status !== 'T' && status !== 'R' && status !== '') return;
       var key = String(u.idSiswa) + '|' + String(u.idTP);
       if (hasilIndex[key]) {
-        sHasil.getRange(hasilIndex[key].rowNum, COL_HASIL.STATUS + 1, 1, 4).setValues([[status, 'TRUE', nowIso, user.id]]);
+        hslUpdates.push({ rowNum: hasilIndex[key].rowNum, values: [status, 'TRUE', nowIso, user.id] });
       } else {
-        var newId = generateNextId_(sHasil, COL_HASIL.ID, 'HSL');
-        sHasil.appendRow([newId, tahun, semester, scope.kelas, scope.mapel, String(u.idSiswa), String(u.idTP), status, 'TRUE', nowIso, user.id]);
-        hasilIndex[key] = { rowNum: sHasil.getLastRow() };
+        hslInserts.push([nextHslId(), tahun, semester, scope.kelas, scope.mapel, String(u.idSiswa), String(u.idTP), status, 'TRUE', nowIso, user.id]);
+        hasilIndex[key] = { rowNum: 0 };
       }
       saved++;
     });
 
-    return { saved: saved, message: 'Status T/R berhasil disimpan (' + saved + ' perubahan).' };
+    applyRowUpdates_(sHasil, COL_HASIL.STATUS + 1, hslUpdates);
+    appendRowsBatch_(sHasil, hslInserts);
+    return { saved: saved, message: 'Status T/R tersinkron (' + saved + ' perubahan).' };
   } finally {
     lock.releaseLock();
   }
@@ -947,6 +1031,7 @@ function handleGetLegerKelas_(user, payload) {
   });
 
   return {
+    sekolah: sekolah,
     kelas: kelas,
     semester: semester,
     tahunPelajaran: tahun,
@@ -1111,8 +1196,10 @@ function handleSaveKehadiranBatch_(user, payload) {
   var lock = LockService.getScriptLock();
   lock.waitLock(15000);
   try {
+    invalidateReqCache_(SHEET_NAMES.KEHADIRAN);
     var ss = SpreadsheetApp.getActiveSpreadsheet();
     var sheet = ss.getSheetByName(SHEET_NAMES.KEHADIRAN);
+    var nextHdrId = createIdSeq_(sheet, COL_KEHADIRAN.ID, 'HDR');
     var rows = getSheetRows_(SHEET_NAMES.KEHADIRAN).rows;
     var rowIndex = {};
     for (var i = 0; i < rows.length; i++) {
@@ -1125,6 +1212,8 @@ function handleSaveKehadiranBatch_(user, payload) {
     }
 
     var nowIso = new Date().toISOString();
+    var khUpdates = [];
+    var khInserts = [];
     var saved = 0;
     entries.forEach(function (entry) {
       var sid = String(entry.idSiswa || '');
@@ -1134,16 +1223,16 @@ function handleSaveKehadiranBatch_(user, payload) {
       var alpha = Math.max(0, Math.floor(Number(entry.tanpaKeterangan || 0) || 0));
 
       if (rowIndex[sid]) {
-        sheet.getRange(rowIndex[sid], COL_KEHADIRAN.SAKIT + 1, 1, 5).setValues([[sakit, ijin, alpha, nowIso, user.id]]);
+        khUpdates.push({ rowNum: rowIndex[sid], values: [sakit, ijin, alpha, nowIso, user.id] });
       } else {
-        var newId = generateNextId_(sheet, COL_KEHADIRAN.ID, 'HDR');
-        sheet.appendRow([newId, tahun, semester, kelas, sid, sakit, ijin, alpha, nowIso, user.id]);
-        rowIndex[sid] = sheet.getLastRow();
+        khInserts.push([nextHdrId(), tahun, semester, kelas, sid, sakit, ijin, alpha, nowIso, user.id]);
       }
       saved++;
     });
 
-    return { saved: saved, message: 'Data kehadiran ' + saved + ' siswa berhasil disimpan.' };
+    applyRowUpdates_(sheet, COL_KEHADIRAN.SAKIT + 1, khUpdates);
+    appendRowsBatch_(sheet, khInserts);
+    return { saved: saved, message: 'Kehadiran ' + saved + ' siswa tersinkron.' };
   } finally {
     lock.releaseLock();
   }
@@ -1220,24 +1309,24 @@ function handleBulkImportSiswa_(user, payload) {
   try {
     var ss = SpreadsheetApp.getActiveSpreadsheet();
     var sheet = ss.getSheetByName(SHEET_NAMES.SISWA);
-    var count = 0;
+    var nextSisId = createIdSeq_(sheet, COL_SISWA.ID, 'SIS');
+    var batchRows = [];
     items.forEach(function (it) {
       var nama = sanitizeText_(it.nama);
       if (!nama) return;
       var kls = Number(it.kelas || (user.kelasAkses !== 'ALL' ? user.kelasAkses : 2));
       if (user.kelasAkses !== 'ALL' && Number(user.kelasAkses) !== kls) return;
-      var newId = generateNextId_(sheet, COL_SISWA.ID, 'SIS');
-      sheet.appendRow([
-        newId, kls, sanitizeText_(it.nipd), sanitizeText_(it.nisn), nama,
+      batchRows.push([
+        nextSisId(), kls, sanitizeText_(it.nipd), sanitizeText_(it.nisn), nama,
         String(it.jk || 'L').toUpperCase() === 'P' ? 'P' : 'L',
         sanitizeText_(it.tempatLahir), sanitizeText_(it.tanggalLahir),
         sanitizeText_(it.agama || 'Islam'), sanitizeText_(it.sekolahSebelumnya),
         sanitizeText_(it.alamat), sanitizeText_(it.namaAyah), sanitizeText_(it.namaIbu),
         sanitizeText_(it.pekerjaanAyah), sanitizeText_(it.pekerjaanIbu), 'AKTIF'
       ]);
-      count++;
     });
-    return { imported: count, message: count + ' siswa berhasil diimpor.' };
+    appendRowsBatch_(sheet, batchRows);
+    return { imported: batchRows.length, message: batchRows.length + ' siswa berhasil diimpor.' };
   } finally {
     lock.releaseLock();
   }
@@ -1339,7 +1428,8 @@ function handleBulkImportTP_(user, payload) {
   try {
     var ss = SpreadsheetApp.getActiveSpreadsheet();
     var sheet = ss.getSheetByName(SHEET_NAMES.TP);
-    var count = 0;
+    var nextTpId = createIdSeq_(sheet, COL_TP.ID, 'TP');
+    var batchRows = [];
     items.forEach(function (it, idx) {
       var kls = Number(it.kelas || (user.kelasAkses !== 'ALL' ? user.kelasAkses : 2));
       var mpl = String(it.kodeMapel || it.mapel || 'PPKN').toUpperCase().trim();
@@ -1348,14 +1438,13 @@ function handleBulkImportTP_(user, payload) {
       var kodeTP = sanitizeText_(it.kodeTP);
       var deskripsi = sanitizeText_(it.deskripsi);
       if (!kodeTP || !deskripsi) return;
-      var newId = generateNextId_(sheet, COL_TP.ID, 'TP');
-      sheet.appendRow([
-        newId, kls, mpl, Number(it.semester || 1), kodeTP,
+      batchRows.push([
+        nextTpId(), kls, mpl, Number(it.semester || 1), kodeTP,
         sanitizeText_(it.lingkupMateri || ''), deskripsi, Number(it.urutan || (idx + 1)), 'AKTIF'
       ]);
-      count++;
     });
-    return { imported: count, message: count + ' TP berhasil diimpor.' };
+    appendRowsBatch_(sheet, batchRows);
+    return { imported: batchRows.length, message: batchRows.length + ' TP berhasil diimpor.' };
   } finally {
     lock.releaseLock();
   }

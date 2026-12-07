@@ -122,14 +122,53 @@ export function setStoredSession(session: AuthSession | null): void {
   }
 }
 
+const CACHE_PREFIX = 'rs_cache_:';
+const DRAFT_PREFIX = 'rs_draft_:';
+
 export function clearAllCache(): void {
   memoryCache.clear();
+  if (typeof window === 'undefined') return;
+  try {
+    Object.keys(sessionStorage).forEach((k) => {
+      if (k.startsWith(CACHE_PREFIX)) sessionStorage.removeItem(k);
+    });
+  } catch { /* ignore storage quota */ }
 }
 
 export function invalidateCachePrefix(prefix: string): void {
   for (const key of memoryCache.keys()) {
     if (key.startsWith(prefix)) memoryCache.delete(key);
   }
+  if (typeof window === 'undefined') return;
+  try {
+    Object.keys(sessionStorage).forEach((k) => {
+      if (k.startsWith(`${CACHE_PREFIX}${prefix}`)) sessionStorage.removeItem(k);
+    });
+  } catch { /* ignore */ }
+}
+
+export function saveDraftLocal<T>(draftKey: string, data: T): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(`${DRAFT_PREFIX}${draftKey}`, JSON.stringify({ ts: Date.now(), data }));
+  } catch { /* ignore */ }
+}
+
+export function loadDraftLocal<T>(draftKey: string): { ts: number; data: T } | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = localStorage.getItem(`${DRAFT_PREFIX}${draftKey}`);
+    return raw ? (JSON.parse(raw) as { ts: number; data: T }) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function clearDraftLocal(draftKey: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.removeItem(`${DRAFT_PREFIX}${draftKey}`);
+  } catch { /* ignore */ }
 }
 
 async function callGas<T>(
@@ -143,8 +182,20 @@ async function callGas<T>(
   }
 
   const key = options.cacheKey || `${action}:${JSON.stringify(payload)}`;
-  if (options.useCache && !options.forceRefresh && memoryCache.has(key)) {
-    return memoryCache.get(key)!.data as T;
+  if (options.useCache && !options.forceRefresh) {
+    if (memoryCache.has(key)) {
+      return memoryCache.get(key)!.data as T;
+    }
+    if (typeof window !== 'undefined') {
+      try {
+        const raw = sessionStorage.getItem(`${CACHE_PREFIX}${key}`);
+        if (raw) {
+          const parsed = JSON.parse(raw) as { data: T; ts: number };
+          memoryCache.set(key, parsed);
+          return parsed.data;
+        }
+      } catch { /* ignore */ }
+    }
   }
 
   const session = getStoredSession();
@@ -165,7 +216,13 @@ async function callGas<T>(
   }
 
   if (options.useCache) {
-    memoryCache.set(key, { data: json.data, ts: Date.now() });
+    const entry = { data: json.data, ts: Date.now() };
+    memoryCache.set(key, entry);
+    if (typeof window !== 'undefined') {
+      try {
+        sessionStorage.setItem(`${CACHE_PREFIX}${key}`, JSON.stringify(entry));
+      } catch { /* ignore */ }
+    }
   }
   return json.data as T;
 }
@@ -287,6 +344,7 @@ export async function saveHasilBatch(payload: {
 
 export function fetchLegerKelas(params: { kelas: number; semester: number; search?: string }, forceRefresh = false) {
   return callGas<{
+    sekolah?: SekolahProfile;
     kelas: number;
     semester: number;
     tahunPelajaran: string;

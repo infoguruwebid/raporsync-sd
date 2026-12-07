@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { getGasUrl, getStoredSession, setStoredSession, type AuthSession } from '@/lib/api';
 import { site } from '@/data/site';
-import { IconBook, IconCalendar, IconCheckSquare, IconEdit, IconGrid, IconLock, IconMenu, IconSettings, IconTrophy } from './Icons';
+import { IconBook, IconCalendar, IconCheckSquare, IconEdit, IconGrid, IconLock, IconMenu, IconSettings, IconTable, IconTrophy } from './Icons';
 
 export function Header() {
   const pathname = usePathname();
@@ -34,8 +34,9 @@ export function Header() {
     { href: '/', label: 'Dashboard', icon: <IconGrid size={16} /> },
     { href: '/input/', label: 'Input Nilai', icon: <IconEdit size={16} /> },
     { href: '/hasil/', label: 'HASIL', icon: <IconCheckSquare size={16} /> },
+    { href: '/rekap/', label: 'Rekap Nilai', icon: <IconTable size={16} /> },
     { href: '/kehadiran/', label: 'Kehadiran', icon: <IconCalendar size={16} /> },
-    { href: '/juara/', label: 'Juara Kelas', icon: <IconTrophy size={16} /> },
+    { href: '/juara/', label: 'Juara', icon: <IconTrophy size={16} /> },
     { href: '/setting/', label: 'Setting', icon: <IconSettings size={16} /> },
   ];
 

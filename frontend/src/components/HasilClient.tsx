@@ -1,14 +1,18 @@
 'use client';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
+  clearDraftLocal,
   fetchHasilMatrix,
   fetchLegerKelas,
   filterMapelsForRoleAndClass,
   getStoredSession,
+  loadDraftLocal,
+  saveDraftLocal,
   saveHasilBatch,
   type AuthSession,
 } from '@/lib/api';
+import { useAutoSync } from '@/lib/useAutoSync';
 import { exportHasilERaporXlsx, isSumatifComplete } from '@/lib/excel';
 import { IconArrowRight, IconDownload, IconLock, IconPrinter, IconRefresh, IconSync } from './Icons';
 
@@ -27,6 +31,42 @@ export function HasilClient() {
   const [hasil, setHasil] = useState<Awaited<ReturnType<typeof fetchHasilMatrix>> | null>(null);
   const [leger, setLeger] = useState<Awaited<ReturnType<typeof fetchLegerKelas>> | null>(null);
   const [draftStatus, setDraftStatus] = useState<Record<string, 'T' | 'R' | ''>>({});
+
+  const dirtyKeysRef = useRef<Set<string>>(new Set());
+  const statusSnapRef = useRef({
+    draftStatus: {} as Record<string, 'T' | 'R' | ''>,
+    canEdit: false,
+    kelas: 2,
+    mapel: 'PPKN',
+    semester: 1,
+  });
+
+  const draftKey = `hasil:${kelas}:${mapel}:${semester}`;
+
+  const { syncState, syncMessage, scheduleSync, triggerSyncNow, resetSyncState } = useAutoSync(async () => {
+    const snap = statusSnapRef.current;
+    if (!snap.canEdit) return false;
+    const keys = Array.from(dirtyKeysRef.current);
+    if (!keys.length) return false;
+    const updates = keys.map((k) => {
+      const [idSiswa, idTP] = k.split('|');
+      return { idSiswa, idTP, status: (snap.draftStatus[k] || '') as 'T' | 'R' | '' };
+    });
+    await saveHasilBatch({ kelas: snap.kelas, mapel: snap.mapel, semester: snap.semester, updates });
+    keys.forEach((k) => dirtyKeysRef.current.delete(k));
+    if (dirtyKeysRef.current.size === 0) {
+      clearDraftLocal(`hasil:${snap.kelas}:${snap.mapel}:${snap.semester}`);
+    }
+    return true;
+  }, 1200);
+
+  statusSnapRef.current = {
+    draftStatus,
+    canEdit: Boolean(hasil?.canEdit),
+    kelas,
+    mapel,
+    semester,
+  };
 
   useEffect(() => {
     const s = getStoredSession();
@@ -55,7 +95,21 @@ export function HasilClient() {
           d[key] = res.hasilMap[key]?.status || '';
         });
       });
-      setDraftStatus(d);
+      const savedDraft = res.canEdit
+        ? loadDraftLocal<{ dirtyKeys: string[]; values: Record<string, 'T' | 'R' | ''> }>(`hasil:${kelas}:${mapel}:${semester}`)
+        : null;
+      if (savedDraft?.data?.dirtyKeys?.length) {
+        savedDraft.data.dirtyKeys.forEach((k) => {
+          if (savedDraft.data.values[k] !== undefined) d[k] = savedDraft.data.values[k];
+          dirtyKeysRef.current.add(k);
+        });
+        setDraftStatus(d);
+        scheduleSync();
+      } else {
+        dirtyKeysRef.current.clear();
+        resetSyncState();
+        setDraftStatus(d);
+      }
     } catch (e) {
       setMsg({ type: 'warn', text: e instanceof Error ? e.message : 'Gagal memuat hasil e-Rapor.' });
     } finally {
@@ -89,16 +143,13 @@ export function HasilClient() {
     setSaving(true);
     setMsg(null);
     try {
-      const updates: Array<{ idSiswa: string; idTP: string; status: 'T' | 'R' | '' }> = [];
       hasil.students.forEach((st) => {
-        hasil.tps.forEach((tp) => {
-          const key = `${st.id}|${tp.id}`;
-          updates.push({ idSiswa: st.id, idTP: tp.id, status: draftStatus[key] || '' });
-        });
+        hasil.tps.forEach((tp) => dirtyKeysRef.current.add(`${st.id}|${tp.id}`));
       });
-      const res = await saveHasilBatch({ kelas, mapel, semester, updates });
-      setMsg({ type: 'ok', text: res.message });
-      await loadHasil(true);
+      const ok = await triggerSyncNow();
+      if (ok) {
+        setMsg({ type: 'ok', text: 'Status dropdown T/R tersimpan ke Google Spreadsheet.' });
+      }
     } catch (e) {
       setMsg({ type: 'warn', text: e instanceof Error ? e.message : 'Gagal menyimpan dropdown T/R.' });
     } finally {
@@ -111,6 +162,9 @@ export function HasilClient() {
     setSaving(true);
     setMsg(null);
     try {
+      dirtyKeysRef.current.clear();
+      clearDraftLocal(draftKey);
+      resetSyncState();
       const res = await saveHasilBatch({ kelas, mapel, semester, resetFromDaily: true });
       setMsg({ type: 'ok', text: res.message });
       await loadHasil(true);
@@ -328,6 +382,12 @@ export function HasilClient() {
                 <IconSync size={15} />
                 <span>Isi Otomatis T/R (Nilai Terendah = R, Lainnya = T)</span>
               </button>
+              {syncState !== 'idle' && (
+                <span className={`sync-pill is-${syncState}`} role="status">
+                  <span className="sync-pill__dot" />
+                  {syncMessage}
+                </span>
+              )}
             </div>
           )}
 
@@ -387,7 +447,14 @@ export function HasilClient() {
                                 value={val}
                                 onChange={(e) => {
                                   const nextVal = e.target.value as 'T' | 'R' | '';
-                                  setDraftStatus((prev) => ({ ...prev, [key]: nextVal }));
+                                  const nextDraft = { ...draftStatus, [key]: nextVal };
+                                  setDraftStatus(nextDraft);
+                                  dirtyKeysRef.current.add(key);
+                                  const dirtyKeys = Array.from(dirtyKeysRef.current);
+                                  const values: Record<string, 'T' | 'R' | ''> = {};
+                                  dirtyKeys.forEach((dk) => { values[dk] = nextDraft[dk] || ''; });
+                                  saveDraftLocal(draftKey, { dirtyKeys, values });
+                                  scheduleSync();
                                 }}
                               >
                                 <option value="">-</option>

@@ -238,3 +238,58 @@ export function exportKehadiranXlsx(params: {
   XLSX.utils.book_append_sheet(wb, ws, 'Kehadiran');
   XLSX.writeFile(wb, `KEHADIRAN_KELAS_${params.kelas}_SEM${params.semester}.xlsx`);
 }
+
+export function exportRekapNilaiXlsx(params: {
+  namaSekolah: string;
+  kelas: number;
+  semester: number;
+  tahunPelajaran: string;
+  mapels: Array<{ kode: string; nama: string }>;
+  rows: Array<{
+    no: number;
+    nama: string;
+    scores: Array<number | string>;
+    jml: number;
+    capaianKelas: number | string;
+    rataRata: number | string;
+  }>;
+}) {
+  const { namaSekolah, kelas, semester, tahunPelajaran, mapels, rows } = params;
+  const semText = semester === 1 ? 'SEMESTER I (GANJIL)' : 'SEMESTER II (GENAP)';
+  const mapelHeaders = mapels.map((m) => m.nama);
+  const rekapSpan = Math.max(1, mapelHeaders.length + 2);
+  const topRow: (string | number)[] = ['NO', 'Nama Siswa', 'REKAP MAPEL'];
+  for (let i = 1; i < rekapSpan; i++) topRow.push('');
+  topRow.push('Rata-Rata');
+
+  const subRow: (string | number)[] = ['', '', ...mapelHeaders, 'JML', 'CAPAIAN KELAS', ''];
+  const aoa: (string | number)[][] = [
+    [namaSekolah.toUpperCase()],
+    [semText],
+    [`TAHUN PELAJARAN ${tahunPelajaran} · KELAS ${kelas}`],
+    [],
+    topRow,
+    subRow,
+    ...rows.map((r) => [r.no, r.nama, ...r.scores, r.jml, r.capaianKelas, r.rataRata]),
+  ];
+
+  const ws = XLSX.utils.aoa_to_sheet(aoa);
+  const lastMapelCol = 2 + rekapSpan - 1;
+  ws['!merges'] = [
+    { s: { r: 4, c: 0 }, e: { r: 5, c: 0 } },
+    { s: { r: 4, c: 1 }, e: { r: 5, c: 1 } },
+    { s: { r: 4, c: 2 }, e: { r: 4, c: lastMapelCol } },
+    { s: { r: 4, c: lastMapelCol + 1 }, e: { r: 5, c: lastMapelCol + 1 } },
+  ];
+  ws['!cols'] = [
+    { wch: 5 },
+    { wch: 28 },
+    ...mapelHeaders.map(() => ({ wch: 14 })),
+    { wch: 9 },
+    { wch: 15 },
+    { wch: 11 },
+  ];
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Rekap Nilai');
+  XLSX.writeFile(wb, `REKAP_NILAI_KELAS_${kelas}_SEM${semester}.xlsx`);
+}

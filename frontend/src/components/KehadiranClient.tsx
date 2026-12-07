@@ -1,13 +1,17 @@
 'use client';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
+  clearDraftLocal,
   fetchKehadiran,
   getStoredSession,
+  loadDraftLocal,
+  saveDraftLocal,
   saveKehadiranBatch,
   type AuthSession,
   type KehadiranEntry,
 } from '@/lib/api';
+import { useAutoSync } from '@/lib/useAutoSync';
 import { exportKehadiranXlsx } from '@/lib/excel';
 import { IconArrowRight, IconDownload, IconLock, IconPrinter, IconRefresh } from './Icons';
 
@@ -22,6 +26,36 @@ export function KehadiranClient() {
 
   const [data, setData] = useState<Awaited<ReturnType<typeof fetchKehadiran>> | null>(null);
   const [draft, setDraft] = useState<Record<string, KehadiranEntry>>({});
+
+  const dirtyStudentsRef = useRef<Set<string>>(new Set());
+  const snapRef = useRef({
+    draft: {} as Record<string, KehadiranEntry>,
+    canEdit: false,
+    kelas: 2,
+    semester: 1,
+  });
+  const draftKey = `kehadiran:${kelas}:${semester}`;
+
+  const { syncState, syncMessage, scheduleSync, triggerSyncNow, resetSyncState } = useAutoSync(async () => {
+    const snap = snapRef.current;
+    if (!snap.canEdit) return false;
+    const dirtyIds = Array.from(dirtyStudentsRef.current);
+    if (!dirtyIds.length) return false;
+    const entries = dirtyIds.map((idSiswa) => ({
+      idSiswa,
+      sakit: Math.max(0, Number(snap.draft[idSiswa]?.sakit || 0)),
+      ijin: Math.max(0, Number(snap.draft[idSiswa]?.ijin || 0)),
+      tanpaKeterangan: Math.max(0, Number(snap.draft[idSiswa]?.tanpaKeterangan || 0)),
+    }));
+    await saveKehadiranBatch({ kelas: snap.kelas, semester: snap.semester, entries });
+    dirtyIds.forEach((id) => dirtyStudentsRef.current.delete(id));
+    if (dirtyStudentsRef.current.size === 0) {
+      clearDraftLocal(`kehadiran:${snap.kelas}:${snap.semester}`);
+    }
+    return true;
+  }, 1500);
+
+  snapRef.current = { draft, canEdit: Boolean(data?.canEdit), kelas, semester };
 
   useEffect(() => {
     const s = getStoredSession();
@@ -48,7 +82,21 @@ export function KehadiranClient() {
           tanpaKeterangan: k ? Number(k.tanpaKeterangan || 0) : 0,
         };
       });
-      setDraft(init);
+      const savedDraft = res.canEdit
+        ? loadDraftLocal<{ dirtyIds: string[]; values: Record<string, KehadiranEntry> }>(`kehadiran:${kelas}:${semester}`)
+        : null;
+      if (savedDraft?.data?.dirtyIds?.length) {
+        savedDraft.data.dirtyIds.forEach((sid) => {
+          if (savedDraft.data.values[sid]) init[sid] = savedDraft.data.values[sid];
+          dirtyStudentsRef.current.add(sid);
+        });
+        setDraft(init);
+        scheduleSync();
+      } else {
+        dirtyStudentsRef.current.clear();
+        resetSyncState();
+        setDraft(init);
+      }
     } catch (e) {
       setMsg({ type: 'warn', text: e instanceof Error ? e.message : 'Gagal memuat data kehadiran.' });
     } finally {
@@ -66,15 +114,11 @@ export function KehadiranClient() {
     setSaving(true);
     setMsg(null);
     try {
-      const entries = data.students.map((st) => ({
-        idSiswa: st.id,
-        sakit: Math.max(0, Number(draft[st.id]?.sakit || 0)),
-        ijin: Math.max(0, Number(draft[st.id]?.ijin || 0)),
-        tanpaKeterangan: Math.max(0, Number(draft[st.id]?.tanpaKeterangan || 0)),
-      }));
-      const res = await saveKehadiranBatch({ kelas, semester, entries });
-      setMsg({ type: 'ok', text: res.message });
-      await loadData(true);
+      data.students.forEach((st) => dirtyStudentsRef.current.add(st.id));
+      const ok = await triggerSyncNow();
+      if (ok) {
+        setMsg({ type: 'ok', text: `Data kehadiran ${data.students.length} siswa tersimpan.` });
+      }
     } catch (e) {
       setMsg({ type: 'warn', text: e instanceof Error ? e.message : 'Gagal menyimpan kehadiran.' });
     } finally {
@@ -84,13 +128,20 @@ export function KehadiranClient() {
 
   const updateField = (idSiswa: string, field: keyof KehadiranEntry, rawVal: string) => {
     const val = rawVal === '' ? 0 : Math.max(0, Math.floor(Number(rawVal) || 0));
-    setDraft((prev) => ({
-      ...prev,
+    const nextDraft = {
+      ...draft,
       [idSiswa]: {
-        ...(prev[idSiswa] || { sakit: 0, ijin: 0, tanpaKeterangan: 0 }),
+        ...(draft[idSiswa] || { sakit: 0, ijin: 0, tanpaKeterangan: 0 }),
         [field]: val,
       },
-    }));
+    };
+    setDraft(nextDraft);
+    dirtyStudentsRef.current.add(idSiswa);
+    const dirtyIds = Array.from(dirtyStudentsRef.current);
+    const values: Record<string, KehadiranEntry> = {};
+    dirtyIds.forEach((id) => { values[id] = nextDraft[id]; });
+    saveDraftLocal(draftKey, { dirtyIds, values });
+    scheduleSync();
   };
 
   if (!session) {
@@ -227,6 +278,15 @@ export function KehadiranClient() {
       {msg && (
         <div className={`notice ${msg.type === 'ok' ? 'is-ok' : 'is-warn'}`} role="status">
           <span>{msg.text}</span>
+        </div>
+      )}
+
+      {syncState !== 'idle' && (
+        <div className="no-print">
+          <span className={`sync-pill is-${syncState}`} role="status">
+            <span className="sync-pill__dot" />
+            {syncMessage}
+          </span>
         </div>
       )}
 

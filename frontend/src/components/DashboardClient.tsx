@@ -20,6 +20,7 @@ import {
   IconRefresh,
   IconSettings,
   IconSync,
+  IconTable,
   IconTrophy,
 } from './Icons';
 
@@ -317,9 +318,18 @@ export function DashboardClient() {
           <span className="text-muted">Atur ketercapaian T/R tiap TP &amp; unduh Excel format import e-Rapor</span>
         </Link>
 
-        <Link href="/juara/" className="card" style={{ display: 'grid', gap: '0.45rem' }}>
+        <Link href="/rekap/" className="card" style={{ display: 'grid', gap: '0.45rem' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <span className="mono-label">MENU 03</span>
+            <IconTable size={18} />
+          </div>
+          <strong style={{ fontSize: 'var(--t-m)' }}>Rekap Nilai Semua Mapel</strong>
+          <span className="text-muted">Tabel rekap semua mapel, JML, Capaian Kelas &amp; Rata-Rata + Excel</span>
+        </Link>
+
+        <Link href="/juara/" className="card" style={{ display: 'grid', gap: '0.45rem' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span className="mono-label">MENU 04</span>
             <IconTrophy size={18} />
           </div>
           <strong style={{ fontSize: 'var(--t-m)' }}>Juara Kelas (Ranking 1–3)</strong>
@@ -328,7 +338,7 @@ export function DashboardClient() {
 
         <Link href="/kehadiran/" className="card" style={{ display: 'grid', gap: '0.45rem' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span className="mono-label">MENU 04</span>
+            <span className="mono-label">MENU 05</span>
             <IconCalendar size={18} />
           </div>
           <strong style={{ fontSize: 'var(--t-m)' }}>Kehadiran (Sakit / Ijin / Alpha)</strong>
@@ -337,7 +347,7 @@ export function DashboardClient() {
 
         <Link href="/setting/" className="card" style={{ display: 'grid', gap: '0.45rem' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span className="mono-label">MENU 05</span>
+            <span className="mono-label">MENU 06</span>
             <IconSettings size={18} />
           </div>
           <strong style={{ fontSize: 'var(--t-m)' }}>Setting TP, Biodata Siswa &amp; PIN</strong>

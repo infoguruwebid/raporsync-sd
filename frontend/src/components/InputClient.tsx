@@ -1,13 +1,17 @@
 'use client';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
+  clearDraftLocal,
   fetchGradeMatrix,
   filterMapelsForRoleAndClass,
   getStoredSession,
+  loadDraftLocal,
+  saveDraftLocal,
   saveNilaiBatch,
   type AuthSession,
 } from '@/lib/api';
+import { useAutoSync } from '@/lib/useAutoSync';
 import { downloadTemplateNilaiXlsx, parseExcelFile } from '@/lib/excel';
 import { IconArrowRight, IconDownload, IconLock, IconRefresh, IconUpload } from './Icons';
 
@@ -26,10 +30,54 @@ export function InputClient() {
   const [msg, setMsg] = useState<{ type: 'ok' | 'warn'; text: string } | null>(null);
   const [matrix, setMatrix] = useState<Awaited<ReturnType<typeof fetchGradeMatrix>> | null>(null);
 
-  // Draft edits keyed by student id
+  // Draft edits keyed by student id + dirty tracking untuk Auto-Sync
   const [harianDraft, setHarianDraft] = useState<Record<string, Record<string, string>>>({});
   const [stsDraft, setStsDraft] = useState<Record<string, string>>({});
   const [sasDraft, setSasDraft] = useState<Record<string, string>>({});
+
+  const dirtyStudentsRef = useRef<Set<string>>(new Set());
+  const draftSnapshotRef = useRef({
+    harian: {} as Record<string, Record<string, string>>,
+    sts: {} as Record<string, string>,
+    sas: {} as Record<string, string>,
+    canEdit: false,
+    kelas: 2,
+    mapel: 'PPKN',
+    semester: 1,
+  });
+
+  const draftKey = `input:${kelas}:${mapel}:${semester}`;
+
+  const { syncState, syncMessage, scheduleSync, triggerSyncNow, resetSyncState } = useAutoSync(async () => {
+    const snap = draftSnapshotRef.current;
+    if (!snap.canEdit) return false;
+    const dirtyIds = Array.from(dirtyStudentsRef.current);
+    if (!dirtyIds.length) return false;
+
+    const entries = dirtyIds.map((idSiswa) => ({
+      idSiswa,
+      harian: snap.harian[idSiswa] || {},
+      sts: snap.sts[idSiswa] ?? '',
+      sas: snap.sas[idSiswa] ?? '',
+    }));
+
+    await saveNilaiBatch({ kelas: snap.kelas, mapel: snap.mapel, semester: snap.semester, entries });
+    dirtyIds.forEach((id) => dirtyStudentsRef.current.delete(id));
+    if (dirtyStudentsRef.current.size === 0) {
+      clearDraftLocal(`input:${snap.kelas}:${snap.mapel}:${snap.semester}`);
+    }
+    return true;
+  }, 1500);
+
+  draftSnapshotRef.current = {
+    harian: harianDraft,
+    sts: stsDraft,
+    sas: sasDraft,
+    canEdit: Boolean(matrix?.canEdit),
+    kelas,
+    mapel,
+    semester,
+  };
 
   useEffect(() => {
     const s = getStoredSession();
@@ -64,9 +112,36 @@ export function InputClient() {
         stsInit[st.id] = sum && sum.sts !== '' && sum.sts !== undefined ? String(sum.sts) : '';
         sasInit[st.id] = sum && sum.sas !== '' && sum.sas !== undefined ? String(sum.sas) : '';
       });
-      setHarianDraft(hInit);
-      setStsDraft(stsInit);
-      setSasDraft(sasInit);
+
+      // Pulihkan draft lokal yang belum tersinkron (jika ada)
+      const savedDraft = res.canEdit
+        ? loadDraftLocal<{
+            dirtyIds: string[];
+            harian: Record<string, Record<string, string>>;
+            sts: Record<string, string>;
+            sas: Record<string, string>;
+          }>(`input:${kelas}:${mapel}:${semester}`)
+        : null;
+
+      if (savedDraft?.data?.dirtyIds?.length) {
+        savedDraft.data.dirtyIds.forEach((sid) => {
+          if (savedDraft.data.harian[sid]) hInit[sid] = { ...(hInit[sid] || {}), ...savedDraft.data.harian[sid] };
+          if (savedDraft.data.sts[sid] !== undefined) stsInit[sid] = savedDraft.data.sts[sid];
+          if (savedDraft.data.sas[sid] !== undefined) sasInit[sid] = savedDraft.data.sas[sid];
+          dirtyStudentsRef.current.add(sid);
+        });
+        setHarianDraft(hInit);
+        setStsDraft(stsInit);
+        setSasDraft(sasInit);
+        scheduleSync();
+        setMsg({ type: 'ok', text: `Memulihkan ${savedDraft.data.dirtyIds.length} siswa dari draft lokal dan menyinkronkan ke Spreadsheet...` });
+      } else {
+        dirtyStudentsRef.current.clear();
+        resetSyncState();
+        setHarianDraft(hInit);
+        setStsDraft(stsInit);
+        setSasDraft(sasInit);
+      }
     } catch (e) {
       setMsg({ type: 'warn', text: e instanceof Error ? e.message : 'Gagal memuat data nilai.' });
     } finally {
@@ -98,20 +173,36 @@ export function InputClient() {
     };
   }, [harianDraft, stsDraft, sasDraft]);
 
+  const persistLocalAndSchedule = (
+    studentIds: string[],
+    nextH: Record<string, Record<string, string>>,
+    nextSts: Record<string, string>,
+    nextSas: Record<string, string>
+  ) => {
+    studentIds.forEach((id) => dirtyStudentsRef.current.add(id));
+    const dirtyList = Array.from(dirtyStudentsRef.current);
+    const hPayload: Record<string, Record<string, string>> = {};
+    const stsPayload: Record<string, string> = {};
+    const sasPayload: Record<string, string> = {};
+    dirtyList.forEach((sid) => {
+      hPayload[sid] = nextH[sid] || {};
+      stsPayload[sid] = nextSts[sid] ?? '';
+      sasPayload[sid] = nextSas[sid] ?? '';
+    });
+    saveDraftLocal(draftKey, { dirtyIds: dirtyList, harian: hPayload, sts: stsPayload, sas: sasPayload });
+    scheduleSync();
+  };
+
   const handleSave = async () => {
     if (!matrix || !matrix.canEdit) return;
     setSaving(true);
     setMsg(null);
     try {
-      const entries = matrix.students.map((st) => ({
-        idSiswa: st.id,
-        harian: harianDraft[st.id] || {},
-        sts: stsDraft[st.id] ?? '',
-        sas: sasDraft[st.id] ?? '',
-      }));
-      const res = await saveNilaiBatch({ kelas, mapel, semester, entries });
-      setMsg({ type: 'ok', text: `${res.message} Status T/R di menu HASIL otomatis diperbarui.` });
-      await loadData(true);
+      matrix.students.forEach((st) => dirtyStudentsRef.current.add(st.id));
+      const ok = await triggerSyncNow();
+      if (ok) {
+        setMsg({ type: 'ok', text: `Nilai ${matrix.students.length} siswa tersimpan. Status T/R di menu HASIL otomatis diperbarui.` });
+      }
     } catch (e) {
       setMsg({ type: 'warn', text: e instanceof Error ? e.message : 'Gagal menyimpan nilai.' });
     } finally {
@@ -161,60 +252,65 @@ export function InputClient() {
         return String(Math.round(n * 100) / 100);
       };
 
-      rows.forEach((rawRow, idx) => {
-        const normRow: Record<string, unknown> = {};
-        Object.keys(rawRow).forEach((k) => {
-          normRow[k.trim().toUpperCase()] = rawRow[k];
-        });
+        const matchedIds: string[] = [];
+        rows.forEach((rawRow, idx) => {
+          const normRow: Record<string, unknown> = {};
+          Object.keys(rawRow).forEach((k) => {
+            normRow[k.trim().toUpperCase()] = rawRow[k];
+          });
 
-        const idVal = String(normRow['ID_SISWA'] || '').trim();
-        const nisnVal = String(normRow['NISN'] || '').trim();
-        const namaVal = String(normRow['NAMA_SISWA'] || normRow['NAMA SISWA'] || '').trim().toUpperCase();
+          const idVal = String(normRow['ID_SISWA'] || '').trim();
+          const nisnVal = String(normRow['NISN'] || '').trim();
+          const namaVal = String(normRow['NAMA_SISWA'] || normRow['NAMA SISWA'] || '').trim().toUpperCase();
 
-        const student = matrix.students.find(
-          (st) =>
-            (idVal && st.id === idVal) ||
-            (nisnVal && st.nisn === nisnVal) ||
-            (namaVal && st.nama.trim().toUpperCase() === namaVal)
-        );
-        if (!student) return;
-        matched++;
+          const student = matrix.students.find(
+            (st) =>
+              (idVal && st.id === idVal) ||
+              (nisnVal && st.nisn === nisnVal) ||
+              (namaVal && st.nama.trim().toUpperCase() === namaVal)
+          );
+          if (!student) return;
+          matched++;
+          matchedIds.push(student.id);
 
-        const rowHarian = { ...(nextHarian[student.id] || {}) };
-        matrix.tps.forEach((tp) => {
-          const key = tp.kodeTP.trim().toUpperCase();
-          if (Object.prototype.hasOwnProperty.call(normRow, key)) {
-            const parsed = validateCell(normRow[key], tp.kodeTP, idx + 2);
-            if (parsed !== null) rowHarian[tp.id] = parsed;
+          const rowHarian = { ...(nextHarian[student.id] || {}) };
+          matrix.tps.forEach((tp) => {
+            const key = tp.kodeTP.trim().toUpperCase();
+            if (Object.prototype.hasOwnProperty.call(normRow, key)) {
+              const parsed = validateCell(normRow[key], tp.kodeTP, idx + 2);
+              if (parsed !== null) rowHarian[tp.id] = parsed;
+            }
+          });
+          nextHarian[student.id] = rowHarian;
+
+          if (Object.prototype.hasOwnProperty.call(normRow, 'STS')) {
+            const parsedSts = validateCell(normRow['STS'], 'STS', idx + 2);
+            if (parsedSts !== null) nextSts[student.id] = parsedSts;
+          }
+          if (Object.prototype.hasOwnProperty.call(normRow, 'SAS')) {
+            const parsedSas = validateCell(normRow['SAS'], 'SAS', idx + 2);
+            if (parsedSas !== null) nextSas[student.id] = parsedSas;
           }
         });
-        nextHarian[student.id] = rowHarian;
 
-        if (Object.prototype.hasOwnProperty.call(normRow, 'STS')) {
-          const parsedSts = validateCell(normRow['STS'], 'STS', idx + 2);
-          if (parsedSts !== null) nextSts[student.id] = parsedSts;
+        if (errors.length) {
+          setMsg({ type: 'warn', text: `Sebagian nilai dilewati karena tidak valid: ${errors.slice(0, 3).join('; ')}` });
+        } else if (matched === 0) {
+          setMsg({ type: 'warn', text: 'Tidak ada siswa yang cocok. Gunakan template Excel resmi dari tombol "Format Upload Nilai".' });
+          return;
+        } else {
+          setMsg({
+            type: 'ok',
+            text: `Berhasil memuat nilai ${matched} siswa dari "${file.name}" — otomatis menyinkronkan ke Google Spreadsheet...`,
+          });
         }
-        if (Object.prototype.hasOwnProperty.call(normRow, 'SAS')) {
-          const parsedSas = validateCell(normRow['SAS'], 'SAS', idx + 2);
-          if (parsedSas !== null) nextSas[student.id] = parsedSas;
+
+        setHarianDraft(nextHarian);
+        setStsDraft(nextSts);
+        setSasDraft(nextSas);
+        if (matchedIds.length) {
+          persistLocalAndSchedule(matchedIds, nextHarian, nextSts, nextSas);
         }
-      });
-
-      if (errors.length) {
-        setMsg({ type: 'warn', text: `Sebagian nilai dilewati karena tidak valid: ${errors.slice(0, 3).join('; ')}` });
-      } else if (matched === 0) {
-        setMsg({ type: 'warn', text: 'Tidak ada siswa yang cocok. Gunakan template Excel resmi dari tombol "Format Upload Nilai".' });
-        return;
-      } else {
-        setMsg({
-          type: 'ok',
-          text: `Berhasil memuat nilai ${matched} siswa dari file "${file.name}". Periksa sekilas lalu klik "Simpan Semua Nilai" untuk menyimpan ke Google Spreadsheet.`,
-        });
-      }
-
-      setHarianDraft(nextHarian);
-      setStsDraft(nextSts);
-      setSasDraft(nextSas);
     } catch (err) {
       setMsg({ type: 'warn', text: err instanceof Error ? err.message : 'Gagal membaca file upload nilai.' });
     } finally {
@@ -396,9 +492,17 @@ export function InputClient() {
         </div>
 
         {matrix && (
-          <span className="mono-label">
-            MENAMPILKAN {matrix.students.length} DARI {matrix.total} SISWA · KKTP {matrix.kktp}
-          </span>
+          <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', alignItems: 'center' }}>
+            {syncState !== 'idle' && (
+              <span className={`sync-pill is-${syncState}`} role="status">
+                <span className="sync-pill__dot" />
+                {syncMessage}
+              </span>
+            )}
+            <span className="mono-label">
+              MENAMPILKAN {matrix.students.length} DARI {matrix.total} SISWA · KKTP {matrix.kktp}
+            </span>
+          </div>
         )}
       </div>
 
@@ -495,10 +599,12 @@ export function InputClient() {
                                 value={harianDraft[st.id]?.[tp.id] ?? ''}
                                 onChange={(e) => {
                                   const v = e.target.value;
-                                  setHarianDraft((prev) => ({
-                                    ...prev,
-                                    [st.id]: { ...(prev[st.id] || {}), [tp.id]: v },
-                                  }));
+                                  const nextH = {
+                                    ...harianDraft,
+                                    [st.id]: { ...(harianDraft[st.id] || {}), [tp.id]: v },
+                                  };
+                                  setHarianDraft(nextH);
+                                  persistLocalAndSchedule([st.id], nextH, stsDraft, sasDraft);
                                 }}
                               />
                             </td>
@@ -522,7 +628,11 @@ export function InputClient() {
                               className="score-input"
                               disabled={!matrix.canEdit}
                               value={stsDraft[st.id] ?? ''}
-                              onChange={(e) => setStsDraft((prev) => ({ ...prev, [st.id]: e.target.value }))}
+                              onChange={(e) => {
+                                const nextSts = { ...stsDraft, [st.id]: e.target.value };
+                                setStsDraft(nextSts);
+                                persistLocalAndSchedule([st.id], harianDraft, nextSts, sasDraft);
+                              }}
                             />
                           </td>
                           <td style={{ textAlign: 'center' }}>
@@ -534,7 +644,11 @@ export function InputClient() {
                               className="score-input"
                               disabled={!matrix.canEdit}
                               value={sasDraft[st.id] ?? ''}
-                              onChange={(e) => setSasDraft((prev) => ({ ...prev, [st.id]: e.target.value }))}
+                              onChange={(e) => {
+                                const nextSas = { ...sasDraft, [st.id]: e.target.value };
+                                setSasDraft(nextSas);
+                                persistLocalAndSchedule([st.id], harianDraft, stsDraft, nextSas);
+                              }}
                             />
                           </td>
                         </>
