@@ -828,15 +828,27 @@ export function fetchSettings(forceRefresh = false) {
 
 export async function saveSekolah(payload: SekolahProfile) {
   const res = await callGas<{ message: string; sekolah: SekolahProfile }>('saveSekolah', payload as unknown as Record<string, unknown>);
+  if (typeof window !== 'undefined' && res.sekolah) {
+    const sess = getStoredSession();
+    if (sess) {
+      sessionStorage.setItem(SESSION_KEY, JSON.stringify({ ...sess, sekolah: res.sekolah }));
+      window.dispatchEvent(new Event('raporsync-auth-change'));
+    }
+  }
   invalidateCachePrefix('settings');
   invalidateCachePrefix('dashboard:');
   invalidateCachePrefix('hasil:');
+  invalidateCachePrefix('bundle:');
+  invalidateCachePrefix('leger:');
+  invalidateCachePrefix('juara:');
   return res;
 }
 
 export async function saveUserAccount(payload: { roleCode: string; namaGuru?: string; nipGuru?: string; newPin?: string }) {
   const res = await callGas<{ message: string }>('saveUser', payload);
   invalidateCachePrefix('settings');
+  invalidateCachePrefix('bundle:');
+  invalidateCachePrefix('leger:');
   return res;
 }
 

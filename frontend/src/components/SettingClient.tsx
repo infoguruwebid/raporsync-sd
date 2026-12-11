@@ -684,6 +684,10 @@ export function SettingClient() {
                   <input id="sk-kepsek" className="input" disabled={session.user.roleCode !== 'ADMIN'} value={sekolah.kepalaSekolah} onChange={(e) => setSekolah({ ...sekolah, kepalaSekolah: e.target.value })} />
                 </div>
                 <div className="field">
+                  <label htmlFor="sk-nip-kepsek">NIP Kepala Sekolah</label>
+                  <input id="sk-nip-kepsek" className="input tabular" placeholder="cth: 19680101 199003 1 001 atau -" disabled={session.user.roleCode !== 'ADMIN'} value={sekolah.nipKepsek} onChange={(e) => setSekolah({ ...sekolah, nipKepsek: e.target.value })} />
+                </div>
+                <div className="field">
                   <label htmlFor="sk-ta">Tahun Pelajaran</label>
                   <input id="sk-ta" className="input tabular" disabled={session.user.roleCode !== 'ADMIN'} value={sekolah.tahunPelajaran} onChange={(e) => setSekolah({ ...sekolah, tahunPelajaran: e.target.value })} />
                 </div>

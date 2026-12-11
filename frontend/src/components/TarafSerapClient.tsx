@@ -18,9 +18,8 @@ import { IconArrowRight, IconDownload, IconPrinter, IconRefresh } from './Icons'
 const ROMAN_KELAS = ['I', 'II', 'III', 'IV', 'V', 'VI'];
 const KATA_KELAS = ['SATU', 'DUA', 'TIGA', 'EMPAT', 'LIMA', 'ENAM'];
 
-function formatOneDec(val: number): string {
-  const rounded = Math.round(val * 10) / 10;
-  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
+function formatRound(val: number): string {
+  return String(Math.round(val));
 }
 
 export function TarafSerapClient() {
@@ -175,16 +174,16 @@ export function TarafSerapClient() {
         }
       });
 
-      const sasAvgNum = sasNums.length ? sasNums.reduce((a, b) => a + b, 0) / sasNums.length : null;
-      const sasMaxNum = sasNums.length ? Math.max(...sasNums) : null;
-      const sasMinNum = sasNums.length ? Math.min(...sasNums) : null;
+      const sasAvgNum = sasNums.length ? Math.round(sasNums.reduce((a, b) => a + b, 0) / sasNums.length) : null;
+      const sasMaxNum = sasNums.length ? Math.round(Math.max(...sasNums)) : null;
+      const sasMinNum = sasNums.length ? Math.round(Math.min(...sasNums)) : null;
 
-      const raportAvgNum = raportNums.length ? raportNums.reduce((a, b) => a + b, 0) / raportNums.length : null;
-      const raportMaxNum = raportNums.length ? Math.max(...raportNums) : null;
-      const raportMinNum = raportNums.length ? Math.min(...raportNums) : null;
+      const raportAvgNum = raportNums.length ? Math.round(raportNums.reduce((a, b) => a + b, 0) / raportNums.length) : null;
+      const raportMaxNum = raportNums.length ? Math.round(Math.max(...raportNums)) : null;
+      const raportMinNum = raportNums.length ? Math.round(Math.min(...raportNums)) : null;
 
       const passedCount = raportNums.filter((v) => v >= kkm).length;
-      const pctNum = raportNums.length ? Math.round((passedCount / raportNums.length) * 1000) / 10 : null;
+      const pctNum = raportNums.length ? Math.round((passedCount / raportNums.length) * 100) : null;
 
       return {
         no: idx + 1,
@@ -200,10 +199,10 @@ export function TarafSerapClient() {
         pctNum,
         passedCount,
         assessedCount: raportNums.length,
-        sasAvg: sasAvgNum !== null ? formatOneDec(sasAvgNum) : '-',
+        sasAvg: sasAvgNum !== null ? formatRound(sasAvgNum) : '-',
         sasMax: sasMaxNum !== null ? String(sasMaxNum) : '-',
         sasMin: sasMinNum !== null ? String(sasMinNum) : '-',
-        raportAvg: raportAvgNum !== null ? formatOneDec(raportAvgNum) : '-',
+        raportAvg: raportAvgNum !== null ? formatRound(raportAvgNum) : '-',
         raportMax: raportMaxNum !== null ? String(raportMaxNum) : '-',
         raportMin: raportMinNum !== null ? String(raportMinNum) : '-',
         persentaseKet: pctNum !== null ? `${pctNum}%` : '-',
@@ -230,22 +229,22 @@ export function TarafSerapClient() {
       rows,
       jumlah: {
         kkm: kkmSum,
-        sasAvg: Math.round(sasAvgG.sum * 10) / 10,
-        sasMax: sasMaxG.sum,
-        sasMin: sasMinG.sum,
-        raportAvg: Math.round(repAvgG.sum * 10) / 10,
-        raportMax: repMaxG.sum,
-        raportMin: repMinG.sum,
+        sasAvg: Math.round(sasAvgG.sum),
+        sasMax: Math.round(sasMaxG.sum),
+        sasMin: Math.round(sasMinG.sum),
+        raportAvg: Math.round(repAvgG.sum),
+        raportMax: Math.round(repMaxG.sum),
+        raportMin: Math.round(repMinG.sum),
       },
       rata: {
-        kkm: kkmList.length ? formatOneDec(kkmSum / kkmList.length) : '-',
-        sasAvg: sasAvgG.valid.length ? formatOneDec(sasAvgG.sum / sasAvgG.valid.length) : '-',
-        sasMax: sasMaxG.valid.length ? formatOneDec(sasMaxG.sum / sasMaxG.valid.length) : '-',
-        sasMin: sasMinG.valid.length ? formatOneDec(sasMinG.sum / sasMinG.valid.length) : '-',
-        raportAvg: repAvgG.valid.length ? formatOneDec(repAvgG.sum / repAvgG.valid.length) : '-',
-        raportMax: repMaxG.valid.length ? formatOneDec(repMaxG.sum / repMaxG.valid.length) : '-',
-        raportMin: repMinG.valid.length ? formatOneDec(repMinG.sum / repMinG.valid.length) : '-',
-        persentaseKet: pctG.valid.length ? `${formatOneDec(pctG.sum / pctG.valid.length)}%` : '-',
+        kkm: kkmList.length ? formatRound(kkmSum / kkmList.length) : '-',
+        sasAvg: sasAvgG.valid.length ? formatRound(sasAvgG.sum / sasAvgG.valid.length) : '-',
+        sasMax: sasMaxG.valid.length ? formatRound(sasMaxG.sum / sasMaxG.valid.length) : '-',
+        sasMin: sasMinG.valid.length ? formatRound(sasMinG.sum / sasMinG.valid.length) : '-',
+        raportAvg: repAvgG.valid.length ? formatRound(repAvgG.sum / repAvgG.valid.length) : '-',
+        raportMax: repMaxG.valid.length ? formatRound(repMaxG.sum / repMaxG.valid.length) : '-',
+        raportMin: repMinG.valid.length ? formatRound(repMinG.sum / repMinG.valid.length) : '-',
+        persentaseKet: pctG.valid.length ? `${formatRound(pctG.sum / pctG.valid.length)}%` : '-',
       },
       hasSas: sasAvgG.valid.length > 0,
       hasRaport: repAvgG.valid.length > 0,
@@ -303,10 +302,10 @@ export function TarafSerapClient() {
     '',
     'Jumlah',
     stats.jumlah.kkm,
-    stats.hasSas ? formatOneDec(stats.jumlah.sasAvg) : '-',
+    stats.hasSas ? stats.jumlah.sasAvg : '-',
     stats.hasSas ? stats.jumlah.sasMax : '-',
     stats.hasSas ? stats.jumlah.sasMin : '-',
-    stats.hasRaport ? formatOneDec(stats.jumlah.raportAvg) : '-',
+    stats.hasRaport ? stats.jumlah.raportAvg : '-',
     stats.hasRaport ? stats.jumlah.raportMax : '-',
     stats.hasRaport ? stats.jumlah.raportMin : '-',
     '-',
@@ -519,10 +518,10 @@ export function TarafSerapClient() {
                   <td />
                   <td className="col-sticky-name">Jumlah</td>
                   <td className="tabular" style={{ textAlign: 'center' }}>{stats.jumlah.kkm}</td>
-                  <td className="tabular" style={{ textAlign: 'center' }}>{stats.hasSas ? formatOneDec(stats.jumlah.sasAvg) : '-'}</td>
+                  <td className="tabular" style={{ textAlign: 'center' }}>{stats.hasSas ? stats.jumlah.sasAvg : '-'}</td>
                   <td className="tabular" style={{ textAlign: 'center' }}>{stats.hasSas ? stats.jumlah.sasMax : '-'}</td>
                   <td className="tabular" style={{ textAlign: 'center' }}>{stats.hasSas ? stats.jumlah.sasMin : '-'}</td>
-                  <td className="tabular" style={{ textAlign: 'center' }}>{stats.hasRaport ? formatOneDec(stats.jumlah.raportAvg) : '-'}</td>
+                  <td className="tabular" style={{ textAlign: 'center' }}>{stats.hasRaport ? stats.jumlah.raportAvg : '-'}</td>
                   <td className="tabular" style={{ textAlign: 'center' }}>{stats.hasRaport ? stats.jumlah.raportMax : '-'}</td>
                   <td className="tabular" style={{ textAlign: 'center' }}>{stats.hasRaport ? stats.jumlah.raportMin : '-'}</td>
                   <td className="tabular" style={{ textAlign: 'center' }}>-</td>
