@@ -182,7 +182,7 @@
 
 .mobile-only-nav { display: none; }
 
-@media (max-width: 1080px) {
+@media (max-width: 1180px) {
   .main-nav { display: none; }
   .mobile-only-nav { display: flex; }
 }
@@ -564,6 +564,37 @@
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+
+/* Taraf Serap Document Header & Summary Rows */
+.taraf-header {
+  display: grid;
+  gap: 0.5rem;
+  padding-bottom: 0.65rem;
+  border-bottom: 2px solid var(--c-fg);
+}
+.taraf-title {
+  font-size: var(--t-m);
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+.taraf-meta {
+  display: grid;
+  grid-template-columns: 110px 1fr;
+  gap: 0.15rem 0.5rem;
+  font-size: var(--t-s);
+  font-weight: 600;
+}
+.taraf-kkm-input {
+  width: 56px;
+}
+.taraf-print-kkm {
+  display: none;
+}
+.taraf-summary-row td {
+  background: var(--c-surface-muted);
+  font-weight: 700;
+  border-top: 2px solid var(--c-line-strong);
+}
 @media (max-width: 640px) {
   .rekap-sign-grid {
     grid-template-columns: 1fr;
@@ -943,5 +974,28 @@ thead th.col-sticky-name {
   }
   .rekap-sign-space {
     height: 3.4rem !important;
+  }
+  .taraf-print-kkm {
+    display: inline !important;
+    font-weight: 600;
+  }
+  .taraf-header {
+    border-bottom: 1.5px solid #000 !important;
+    padding-bottom: 0.4rem !important;
+  }
+  .taraf-title {
+    font-size: 11pt !important;
+    color: #000 !important;
+  }
+  .taraf-meta {
+    font-size: 9pt !important;
+    color: #000 !important;
+    grid-template-columns: 95px 1fr !important;
+  }
+  .taraf-summary-row td {
+    background: #f3f5f3 !important;
+    color: #000 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
   }
 }

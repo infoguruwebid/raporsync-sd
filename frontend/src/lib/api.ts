@@ -358,6 +358,7 @@ export interface ClassBundleData {
   permissionsByMapel: Record<string, { canEdit: boolean; reason: string }>;
   scoresLeger: Record<string, number | string>;
   kehadiranMap: Record<string, KehadiranEntry>;
+  kkmMap?: Record<string, number>;
 }
 
 /**
@@ -471,6 +472,33 @@ export async function prefetchClassBundle(kelas: number, semester: number, force
     });
   bundleInflight.set(inflightKey, job);
   return job;
+}
+
+export async function fetchClassBundleData(
+  params: { kelas: number; semester: number },
+  forceRefresh = false
+): Promise<ClassBundleData> {
+  const data = await callGas<ClassBundleData>('getClassBundle', params, {
+    useCache: true,
+    cacheKey: `bundle:${params.kelas}:${params.semester}`,
+    forceRefresh,
+  });
+  hydrateFromClassBundle(data);
+  return data;
+}
+
+export async function saveTarafKkm(payload: {
+  kelas: number;
+  semester: number;
+  kkmMap: Record<string, number>;
+}): Promise<{ saved: number; kkmMap: Record<string, number>; message: string }> {
+  const res = await callGas<{ saved: number; kkmMap: Record<string, number>; message: string }>('saveTarafKkm', payload);
+  const bundleKey = `bundle:${payload.kelas}:${payload.semester}`;
+  const cached = readCacheEntry<ClassBundleData>(bundleKey);
+  if (cached?.data) {
+    writeCacheEntry(bundleKey, { ...cached.data, kkmMap: { ...(cached.data.kkmMap || {}), ...res.kkmMap } }, false);
+  }
+  return res;
 }
 
 export function fetchDashboard(params: { kelas?: number; semester?: number }, forceRefresh = false) {

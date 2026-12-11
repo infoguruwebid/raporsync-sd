@@ -329,3 +329,121 @@ export function exportRekapNilaiXlsx(params: {
   XLSX.utils.book_append_sheet(wb, ws, 'Rekap Nilai');
   XLSX.writeFile(wb, `REKAP_NILAI_KELAS_${kelas}_SEM${semester}.xlsx`);
 }
+
+export interface TarafSerapExcelRow {
+  no: number;
+  namaMapel: string;
+  kkm: number | string;
+  sasAvg: number | string;
+  sasMax: number | string;
+  sasMin: number | string;
+  raportAvg: number | string;
+  raportMax: number | string;
+  raportMin: number | string;
+  persentaseKet: string;
+}
+
+export function exportTarafSerapXlsx(params: {
+  namaSekolah: string;
+  kecamatan: string;
+  kabupaten: string;
+  kelas: number;
+  semester: number;
+  tahunPelajaran: string;
+  kepalaSekolah?: string;
+  nipKepsek?: string;
+  guruKelas?: string;
+  nipGuru?: string;
+  tempatTanggal?: string;
+  rows: TarafSerapExcelRow[];
+  jumlahRow: (string | number)[];
+  rataRow: (string | number)[];
+}) {
+  const {
+    namaSekolah,
+    kecamatan,
+    kabupaten,
+    kelas,
+    semester,
+    tahunPelajaran,
+    kepalaSekolah,
+    nipKepsek,
+    guruKelas,
+    nipGuru,
+    tempatTanggal,
+    rows,
+    jumlahRow,
+    rataRow,
+  } = params;
+
+  const romawiKelas = ['I', 'II', 'III', 'IV', 'V', 'VI'][kelas - 1] || String(kelas);
+  const kataKelas = ['SATU', 'DUA', 'TIGA', 'EMPAT', 'LIMA', 'ENAM'][kelas - 1] || '';
+  const romawiSem = semester === 1 ? 'I' : 'II';
+  const kataSem = semester === 1 ? 'SATU' : 'DUA';
+
+  const makeSignRow = (leftText: string, rightText: string): (string | number)[] => {
+    const r: (string | number)[] = new Array(10).fill('');
+    r[1] = leftText;
+    r[6] = rightText;
+    return r;
+  };
+
+  const aoa: (string | number)[][] = [
+    [`TARAF SERAP SEMESTER ${romawiSem} TAHUN ${tahunPelajaran}`],
+    ['KELAS', `: ${romawiKelas}${kataKelas ? ` (${kataKelas})` : ''}`],
+    ['SEMESTER', `: ${romawiSem} (${kataSem})`],
+    ['SEKOLAH', `: ${namaSekolah.toUpperCase()}`],
+    ['KECAMATAN', `: ${(kecamatan || '-').toUpperCase()}`],
+    ['KABUPATEN', `: ${(kabupaten || '-').toUpperCase()}`],
+    [],
+    ['No', 'Nama Pelajaran', 'KKM', 'SAS', '', '', 'Nilai Raport', '', '', 'Persentase Ket'],
+    ['', '', '', 'Rata-Rata', 'Tertinggi', 'Terendah', 'Rata-Rata', 'Tertinggi', 'Terendah', ''],
+    ...rows.map((r) => [
+      r.no,
+      r.namaMapel,
+      r.kkm,
+      r.sasAvg,
+      r.sasMax,
+      r.sasMin,
+      r.raportAvg,
+      r.raportMax,
+      r.raportMin,
+      r.persentaseKet,
+    ]),
+    jumlahRow,
+    rataRow,
+    [],
+    makeSignRow('Mengetahui,', tempatTanggal || '.........................., ....................'),
+    makeSignRow('Kepala Sekolah,', `Guru Kelas ${romawiKelas},`),
+    [],
+    [],
+    [],
+    makeSignRow(kepalaSekolah || '......................................', guruKelas || '......................................'),
+    makeSignRow(`NIP. ${nipKepsek || '-'}`, `NIP. ${nipGuru || '-'}`),
+  ];
+
+  const ws = XLSX.utils.aoa_to_sheet(aoa);
+  ws['!merges'] = [
+    { s: { r: 7, c: 0 }, e: { r: 8, c: 0 } },
+    { s: { r: 7, c: 1 }, e: { r: 8, c: 1 } },
+    { s: { r: 7, c: 2 }, e: { r: 8, c: 2 } },
+    { s: { r: 7, c: 3 }, e: { r: 7, c: 5 } },
+    { s: { r: 7, c: 6 }, e: { r: 7, c: 8 } },
+    { s: { r: 7, c: 9 }, e: { r: 8, c: 9 } },
+  ];
+  ws['!cols'] = [
+    { wch: 5 },
+    { wch: 28 },
+    { wch: 8 },
+    { wch: 11 },
+    { wch: 11 },
+    { wch: 11 },
+    { wch: 11 },
+    { wch: 11 },
+    { wch: 11 },
+    { wch: 16 },
+  ];
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Taraf Serap');
+  XLSX.writeFile(wb, `TARAF_SERAP_KELAS_${kelas}_SEM${semester}.xlsx`);
+}

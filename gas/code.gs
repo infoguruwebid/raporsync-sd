@@ -100,6 +100,8 @@ function doPost(e) {
         return jsonOut_({ ok: true, data: handleGetDashboard_(user, payload) });
       case 'getClassBundle':
         return jsonOut_({ ok: true, data: handleGetClassBundle_(user, payload) });
+      case 'saveTarafKkm':
+        return jsonOut_({ ok: true, data: handleSaveTarafKkm_(user, payload) });
       case 'getGradeMatrix':
         return jsonOut_({ ok: true, data: handleGetGradeMatrix_(user, payload) });
       case 'saveNilaiBatch':
@@ -953,6 +955,52 @@ function getClassSnapshot_(kelas, tahun, semester) {
   return snap;
 }
 
+function getTarafKkmMap_(kelas) {
+  try {
+    var raw = PropertiesService.getScriptProperties().getProperty('RS_TARAF_KKM');
+    if (!raw) return {};
+    var all = JSON.parse(raw);
+    return (all && all[String(kelas)]) ? all[String(kelas)] : {};
+  } catch (e) {
+    return {};
+  }
+}
+
+function handleSaveTarafKkm_(user, payload) {
+  var kelas = Number(payload && payload.kelas ? payload.kelas : (user.kelasAkses !== 'ALL' ? user.kelasAkses : 2));
+  if (user.kelasAkses !== 'ALL' && Number(user.kelasAkses) !== kelas) {
+    throw new Error('Anda hanya berwenang mengatur KKM Kelas ' + user.kelasAkses + '.');
+  }
+  var incoming = (payload && payload.kkmMap) || {};
+  var lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    var props = PropertiesService.getScriptProperties();
+    var raw = props.getProperty('RS_TARAF_KKM');
+    var all = {};
+    if (raw) {
+      try { all = JSON.parse(raw) || {}; } catch (e) { all = {}; }
+    }
+    var cur = all[String(kelas)] || {};
+    var savedCount = 0;
+    Object.keys(incoming).forEach(function (kode) {
+      var perm = checkWritePermission_(user, kelas, kode);
+      if (!perm.canEdit) return;
+      var val = Number(incoming[kode]);
+      if (!isNaN(val)) {
+        cur[kode] = Math.max(0, Math.min(100, Math.round(val)));
+        savedCount++;
+      }
+    });
+    all[String(kelas)] = cur;
+    props.setProperty('RS_TARAF_KKM', JSON.stringify(all));
+    bumpCacheVersions_({ kelas: kelas });
+    return { saved: savedCount, kkmMap: cur, message: 'KKM Taraf Serap tersimpan.' };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
 function handleGetClassBundle_(user, payload) {
   var sekolah = getSekolahObj_();
   var reqKelas = (payload && payload.kelas) ? Number(payload.kelas) : (user.kelasAkses !== 'ALL' ? Number(user.kelasAkses) : 2);
@@ -1014,6 +1062,7 @@ function handleGetClassBundle_(user, payload) {
     permissionsByMapel: permissionsByMapel,
     scoresLeger: scoresLeger,
     kehadiranMap: (user.roleCode === 'GURU_PAI' || user.roleCode === 'GURU_PJOK') ? {} : snap.kehadiranMap,
+    kkmMap: getTarafKkmMap_(reqKelas),
   };
 }
 

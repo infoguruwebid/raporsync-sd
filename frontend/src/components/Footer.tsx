@@ -30,6 +30,7 @@ export function Footer() {
           <Link href="/input/" className="link">Input Nilai</Link>
           <Link href="/hasil/" className="link">HASIL e-Rapor</Link>
           <Link href="/rekap/" className="link">Rekap Nilai</Link>
+          <Link href="/taraf-serap/" className="link">Taraf Serap</Link>
           <Link href="/kehadiran/" className="link">Kehadiran</Link>
           <Link href="/juara/" className="link">Juara Kelas</Link>
           <Link href="/setting/" className="link">Setting</Link>
